@@ -1,0 +1,29 @@
+# File:          att_pos__hrs_w4_p1.csv
+# Generated:     2026-12-03 14:56:28 EST
+# Base name:     att_positivity_control_weights.csv
+# Outcome:       family=HoursWorked, wave=4, member=NA
+# Run ID:        2026-12-02_080854__pid8528
+# Pipeline seed: 1
+# Pipeline ver.: v8.44_p01-61_forcedW_auditR4
+# Script MD5:    dad69f8cee270f6079d3f40d7e27cfa4
+# Analysis spec: 0465f953833dc5d000fc74015a4ddb0e
+# Run config:    5ee59839329a2beea8f73b3b35f7a453
+# Run label:     p1
+# Outcome def:   mortality-inclusive outcome; NDIDD19Y/NDIDD19M month-timed before IYEAR4/IMONTH4 for interviewed respondents; no-interview deaths on or before the latest complete interview month in the wave file are classified before the fieldwork endpoint assigned observed zero when classified pre-outcome; unconditional current weekly hours in questionnaire-qualifying jobs (>=10 h/week), capped at 120; Contribution to US labor supply with active-duty military, including those recorded overseas without an interview at 39.43 assigned weekly hours; documented nonresident/institution/death zeros; unresolved contributions missing; fixed cohort, not BLS LFPR
+# R version:     4.4.1
+# Package vers.: haven=2.5.4;dplyr=1.2.1;purrr=1.2.2;SuperLearner=2.0.29;glmnet=4.1.8;survey=4.4.2;ranger=0.16.0;xgboost=1.7.8.1;Matrix=1.7.4;earth=5.3.3;mgcv=1.9.1;nnet=7.3.19;e1071=1.7.14
+"metric","value"
+"n_treated",2161
+"n_control",11338
+"g_treated_min",0.00622543910257615
+"g_treated_median",0.294705982593353
+"g_treated_max",0.963168156182799
+"control_oddsw_median",0.0730108984531835
+"control_oddsw_p95",0.718606729690878
+"control_oddsw_p99",1.87071011422208
+"control_oddsw_max",16.8960133100235
+"control_oddsw_frac_gt_10",0.000176397953783736
+"control_oddsw_frac_gt_50",0
+"control_att_weight_ess",1117.96569571361
+"control_att_weight_share_top1pct",0.224827531618365
+"control_att_weight_share_top10",0.0571292061509949

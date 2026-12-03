@@ -1,0 +1,17 @@
+# File:          att_ba_77b50fc2__hrs_w4_p1.csv
+# Generated:     2026-12-03 15:33:27 EST
+# Base name:     att_balance_nonlinear_terms.csv
+# Outcome:       family=HoursWorked, wave=4, member=NA
+# Run ID:        2026-12-02_080854__pid8528
+# Pipeline seed: 1
+# Pipeline ver.: v8.44_p01-61_forcedW_auditR4
+# Script MD5:    dad69f8cee270f6079d3f40d7e27cfa4
+# Analysis spec: 0465f953833dc5d000fc74015a4ddb0e
+# Run config:    5ee59839329a2beea8f73b3b35f7a453
+# Run label:     p1
+# Outcome def:   mortality-inclusive outcome; NDIDD19Y/NDIDD19M month-timed before IYEAR4/IMONTH4 for interviewed respondents; no-interview deaths on or before the latest complete interview month in the wave file are classified before the fieldwork endpoint assigned observed zero when classified pre-outcome; unconditional current weekly hours in questionnaire-qualifying jobs (>=10 h/week), capped at 120; Contribution to US labor supply with active-duty military, including those recorded overseas without an interview at 39.43 assigned weekly hours; documented nonresident/institution/death zeros; unresolved contributions missing; fixed cohort, not BLS LFPR
+# R version:     4.4.1
+# Package vers.: haven=2.5.4;dplyr=1.2.1;purrr=1.2.2;SuperLearner=2.0.29;glmnet=4.1.8;survey=4.4.2;ranger=0.16.0;xgboost=1.7.8.1;Matrix=1.7.4;earth=5.3.3;mgcv=1.9.1;nnet=7.3.19;e1071=1.7.14
+"variable","type","smd_pre","smd_post","smd_pre_pooled_sd","smd_post_pooled_sd","max_level","n_observed_group1","n_observed_group0","ess_observed_group1_pre","ess_observed_group0_pre","ess_observed_group1_post","ess_observed_group0_post","missing_smd_pre","missing_smd_post","sparse_observed_support","smd_post_moving_sd","variance_ratio_pre","variance_ratio_post","ks_pre","ks_post","expression"
+"MHSum_W1_squared","numeric",0.789764591927788,0.0233647866002028,1.01883809838052,0.0301418106004351,,2150,11280,1149.35156642892,6231.71439223535,1149.35156642892,1107.31694603233,-0.00196018022814603,0.0112788436656761,FALSE,0.0232175925607355,4.95657311296116,0.975191671836835,0.500489312120816,0.0402734525988017,"MHSum_W1^2"
+"MHSum_W1_x_female","numeric",0.64192527518915,-0.0120088165266591,0.784788879859788,-0.0146814372866398,,2150,11280,1149.35156642892,6231.71439223535,1149.35156642892,1107.31694603233,-0.00196018022814603,0.0112788436656761,FALSE,-0.0118171603091375,2.95757826380136,0.938614655112377,0.354586905424196,0.0229627258159621,"MHSum_W1 * (as.character(BIO_SEX) == ""2"")"
