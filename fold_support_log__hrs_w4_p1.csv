@@ -1,0 +1,20 @@
+# File:          fold_support_log__hrs_w4_p1.csv
+# Generated:     2026-12-03 10:29:56 EST
+# Base name:     fold_support_log.csv
+# Outcome:       family=HoursWorked, wave=4, member=NA
+# Run ID:        2026-12-02_080854__pid8528
+# Pipeline seed: 1
+# Pipeline ver.: v8.44_p01-61_forcedW_auditR4
+# Script MD5:    dad69f8cee270f6079d3f40d7e27cfa4
+# Analysis spec: 0465f953833dc5d000fc74015a4ddb0e
+# Run config:    5ee59839329a2beea8f73b3b35f7a453
+# Run label:     p1
+# Outcome def:   mortality-inclusive outcome; NDIDD19Y/NDIDD19M month-timed before IYEAR4/IMONTH4 for interviewed respondents; no-interview deaths on or before the latest complete interview month in the wave file are classified before the fieldwork endpoint assigned observed zero when classified pre-outcome; unconditional current weekly hours in questionnaire-qualifying jobs (>=10 h/week), capped at 120; Contribution to US labor supply with active-duty military, including those recorded overseas without an interview at 39.43 assigned weekly hours; documented nonresident/institution/death zeros; unresolved contributions missing; fixed cohort, not BLS LFPR
+# R version:     4.4.1
+# Package vers.: haven=2.5.4;dplyr=1.2.1;purrr=1.2.2;SuperLearner=2.0.29;glmnet=4.1.8;survey=4.4.2;ranger=0.16.0;xgboost=1.7.8.1;Matrix=1.7.4;earth=5.3.3;mgcv=1.9.1;nnet=7.3.19;e1071=1.7.14
+"fold","n_train","n_valid","clusters_train","clusters_valid","treated_train","treated_valid","observed_train","observed_valid","observed_treated_train","observed_treated_valid","ess_train","ess_valid","ess_treated_train","ess_treated_valid","Y1_treated_train","Y0_treated_train","Y1_control_train","Y0_control_train","Y1_treated_valid","Y0_treated_valid","Y1_control_valid","Y0_control_valid"
+1,10790,2709,106,26,1746,415,9062,2311,1456,353,5908.52816313272,1533.17185441915,927.736416356878,233.513130724497,,,,,,,,
+2,10807,2692,105,27,1747,414,9128,2245,1473,336,5876.97838611237,1568.34083395181,913.623046681654,246.958158365756,,,,,,,,
+3,10787,2712,103,29,1708,453,9058,2315,1428,381,5826.69245791356,1590.96969218298,899.575614728307,255.881405218461,,,,,,,,
+4,10772,2727,103,29,1784,377,9059,2314,1496,313,5869.85453644982,1551.27825253609,933.355752934039,223.08793011541,,,,,,,,
+5,10840,2659,111,21,1659,502,9185,2188,1383,426,6200.64460429228,1223.06435078469,950.493099591601,210.329393056212,,,,,,,,

@@ -1,0 +1,36 @@
+# File:          lw_sum__hrs_w4_p1.csv
+# Generated:     2026-12-03 10:39:06 EST
+# Base name:     learner_weight_summary.csv
+# Outcome:       family=HoursWorked, wave=4, member=NA
+# Run ID:        2026-12-02_080854__pid8528
+# Pipeline seed: 1
+# Pipeline ver.: v8.44_p01-61_forcedW_auditR4
+# Script MD5:    dad69f8cee270f6079d3f40d7e27cfa4
+# Analysis spec: 0465f953833dc5d000fc74015a4ddb0e
+# Run config:    5ee59839329a2beea8f73b3b35f7a453
+# Run label:     p1
+# Outcome def:   mortality-inclusive outcome; NDIDD19Y/NDIDD19M month-timed before IYEAR4/IMONTH4 for interviewed respondents; no-interview deaths on or before the latest complete interview month in the wave file are classified before the fieldwork endpoint assigned observed zero when classified pre-outcome; unconditional current weekly hours in questionnaire-qualifying jobs (>=10 h/week), capped at 120; Contribution to US labor supply with active-duty military, including those recorded overseas without an interview at 39.43 assigned weekly hours; documented nonresident/institution/death zeros; unresolved contributions missing; fixed cohort, not BLS LFPR
+# R version:     4.4.1
+# Package vers.: haven=2.5.4;dplyr=1.2.1;purrr=1.2.2;SuperLearner=2.0.29;glmnet=4.1.8;survey=4.4.2;ranger=0.16.0;xgboost=1.7.8.1;Matrix=1.7.4;earth=5.3.3;mgcv=1.9.1;nnet=7.3.19;e1071=1.7.14
+"nuisance","learner","mean_weight","sd_weight","min_weight","max_weight","n_folds_nonzero"
+"Q","SL.mean_All",0,0,0,0,0
+"Q","SL.glmnet.fixed_All",0.164,0.190587250360563,0,0.394,3
+"Q","SL.ranger.fixed_All",0.4822,0.187467863912725,0.314,0.71,5
+"Q","SL.xgboost.fixed_All",0.0272,0.0580663413691615,0,0.131,2
+"Q","SL.twopart.glmnet_All",0.1202,0.16757147728656,0,0.345,2
+"Q","SL.twopart.xgboost_All",0.1998,0.219027852110183,0,0.504,3
+"Q","SL.gam.fixed_screen.forced_set_A",0.0068,0.0152052622469986,0,0.034,1
+"g","SL.mean_All",0,0,0,0,0
+"g","SL.glmnet.fixed_All",0.4912,0.101065325408866,0.34,0.593,5
+"g","SL.ranger.fixed_All",0.0592,0.0531432027638531,0,0.121,4
+"g","SL.xgboost.fixed_All",0.4018,0.117595493110918,0.271,0.535,5
+"g","SL.gam.fixed_screen.forced_set",0.0474,0.0308755566751435,0.007,0.085,5
+"pi","SL.mean_All",0,0,0,0,0
+"pi","SL.glmnet.fixed_All",0.776,0.150923821844002,0.563,0.963,5
+"pi","SL.xgboost.fixed_All",0.224,0.150923821844002,0.037,0.437,5
+"eligibility","SL.mean_All",0.0476326,0.0652692164638124,0,0.122531,2
+"eligibility","SL.glmnet.fixed_All",0.4684142,0.132074843504356,0.318885,0.590448,5
+"eligibility","SL.ranger.fixed_All",0.4839532,0.0678984378222356,0.409552,0.558584,5
+"military_given_known","SL.mean_All",0,0,0,0,0
+"military_given_known","SL.glmnet.fixed_All",0.5244482,0.232514073441158,0.273221,0.874488,5
+"military_given_known","SL.ranger.fixed_All",0.4755518,0.232514073441158,0.125512,0.726779,5

@@ -1,0 +1,2 @@
+2026-12-02 09:12:37 COHORT VALIDATION WARNING: Record and enforce weight-specific cohort counts before production fitting. Run data construction only first. 
+2026-12-02 09:12:37 COHORT VALIDATION WARNING: Missing or incomplete cohort gate audit; rebuild the main dataset. 

@@ -1,0 +1,16 @@
+# File:          att_inf__hrs_w4_p1.csv
+# Generated:     2026-12-03 10:39:55 EST
+# Base name:     att_inference_robustness.csv
+# Outcome:       family=HoursWorked, wave=4, member=NA
+# Run ID:        2026-12-02_080854__pid8528
+# Pipeline seed: 1
+# Pipeline ver.: v8.44_p01-61_forcedW_auditR4
+# Script MD5:    dad69f8cee270f6079d3f40d7e27cfa4
+# Analysis spec: 0465f953833dc5d000fc74015a4ddb0e
+# Run config:    5ee59839329a2beea8f73b3b35f7a453
+# Run label:     p1
+# Outcome def:   mortality-inclusive outcome; NDIDD19Y/NDIDD19M month-timed before IYEAR4/IMONTH4 for interviewed respondents; no-interview deaths on or before the latest complete interview month in the wave file are classified before the fieldwork endpoint assigned observed zero when classified pre-outcome; unconditional current weekly hours in questionnaire-qualifying jobs (>=10 h/week), capped at 120; Contribution to US labor supply with active-duty military, including those recorded overseas without an interview at 39.43 assigned weekly hours; documented nonresident/institution/death zeros; unresolved contributions missing; fixed cohort, not BLS LFPR
+# R version:     4.4.1
+# Package vers.: haven=2.5.4;dplyr=1.2.1;purrr=1.2.2;SuperLearner=2.0.29;glmnet=4.1.8;survey=4.4.2;ranger=0.16.0;xgboost=1.7.8.1;Matrix=1.7.4;earth=5.3.3;mgcv=1.9.1;nnet=7.3.19;e1071=1.7.14
+"psi_att","n_rows","G_nominal","G_star_influence_concentration","top1_variance_share","top5_variance_share","top10_variance_share","primary_inference_method","primary_df","primary_se","primary_ci_lower","primary_ci_upper","primary_p","gstar_df_sensitivity","gstar_t_critical_sensitivity","gstar_ci_lower_sensitivity","gstar_ci_upper_sensitivity","gstar_p_sensitivity","psu_only_se_sensitivity","psu_only_ci_lower_sensitivity","psu_only_ci_upper_sensitivity","psu_only_p_sensitivity","fixed_nuisance_loco_se","fixed_nuisance_multiplier_se","fixed_nuisance_multiplier_ci_lower","fixed_nuisance_multiplier_ci_upper","multiplier_reps"
+-2.69739596539943,13499,132,32.6478080067719,0.0833274408182765,0.277293244166455,0.433340458637222,"GSWGT2-weighted REGION-stratified PSUSCID-clustered with-replacement EIF variance using the complete valid-weight design (every record with a positive weight) and analytic-domain subpopulation",128,0.936411537373482,-4.55024617785216,-0.844545752946704,0.00465551715589871,31.6478080067719,2.0378227285866,-4.60563667956983,-0.789155251229034,0.00706705408595766,0.92904364073591,-4.5352659001301,-0.859526030668765,0.00433300426831707,0.934594320175905,0.938367888720178,-4.48752746276093,-0.878300225871071,2000

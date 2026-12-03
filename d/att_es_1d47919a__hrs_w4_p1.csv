@@ -1,0 +1,23 @@
+# File:          att_es_1d47919a__hrs_w4_p1.csv
+# Generated:     2026-12-03 10:39:55 EST
+# Base name:     att_estimator_decomposition.csv
+# Outcome:       family=HoursWorked, wave=4, member=NA
+# Run ID:        2026-12-02_080854__pid8528
+# Pipeline seed: 1
+# Pipeline ver.: v8.44_p01-61_forcedW_auditR4
+# Script MD5:    dad69f8cee270f6079d3f40d7e27cfa4
+# Analysis spec: 0465f953833dc5d000fc74015a4ddb0e
+# Run config:    5ee59839329a2beea8f73b3b35f7a453
+# Run label:     p1
+# Outcome def:   mortality-inclusive outcome; NDIDD19Y/NDIDD19M month-timed before IYEAR4/IMONTH4 for interviewed respondents; no-interview deaths on or before the latest complete interview month in the wave file are classified before the fieldwork endpoint assigned observed zero when classified pre-outcome; unconditional current weekly hours in questionnaire-qualifying jobs (>=10 h/week), capped at 120; Contribution to US labor supply with active-duty military, including those recorded overseas without an interview at 39.43 assigned weekly hours; documented nonresident/institution/death zeros; unresolved contributions missing; fixed cohort, not BLS LFPR
+# R version:     4.4.1
+# Package vers.: haven=2.5.4;dplyr=1.2.1;purrr=1.2.2;SuperLearner=2.0.29;glmnet=4.1.8;survey=4.4.2;ranger=0.16.0;xgboost=1.7.8.1;Matrix=1.7.4;earth=5.3.3;mgcv=1.9.1;nnet=7.3.19;e1071=1.7.14
+"component","value"
+"contrast_term_sum",-5435.14244997337
+"treated_residual_term_sum",6.8570877170826e-09
+"control_residual_term_sum",8.63840444662034e-09
+"denominator_weighted_treated",2014.95906410927
+"contrast_term_per_treated",-2.69739596539943
+"treated_residual_per_treated",3.40309033529365e-12
+"control_residual_per_treated",4.28713644881863e-12
+"psi_att_total",-2.69739596540032
