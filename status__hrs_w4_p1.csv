@@ -1,0 +1,46 @@
+# File:          status__hrs_w4_p1.csv
+# Generated:     2026-12-03 20:57:16 EST
+# Base name:     diagnostic_status.csv
+# Outcome:       family=HoursWorked, wave=4, member=NA
+# Run ID:        2026-12-02_080854__pid8528
+# Pipeline seed: 1
+# Pipeline ver.: v8.44_p01-61_forcedW_auditR4
+# Script MD5:    dad69f8cee270f6079d3f40d7e27cfa4
+# Analysis spec: 0465f953833dc5d000fc74015a4ddb0e
+# Run config:    5ee59839329a2beea8f73b3b35f7a453
+# Run label:     p1
+# Outcome def:   mortality-inclusive outcome; NDIDD19Y/NDIDD19M month-timed before IYEAR4/IMONTH4 for interviewed respondents; no-interview deaths on or before the latest complete interview month in the wave file are classified before the fieldwork endpoint assigned observed zero when classified pre-outcome; unconditional current weekly hours in questionnaire-qualifying jobs (>=10 h/week), capped at 120; Contribution to US labor supply with active-duty military, including those recorded overseas without an interview at 39.43 assigned weekly hours; documented nonresident/institution/death zeros; unresolved contributions missing; fixed cohort, not BLS LFPR
+# R version:     4.4.1
+# Package vers.: haven=2.5.4;dplyr=1.2.1;purrr=1.2.2;SuperLearner=2.0.29;glmnet=4.1.8;survey=4.4.2;ranger=0.16.0;xgboost=1.7.8.1;Matrix=1.7.4;earth=5.3.3;mgcv=1.9.1;nnet=7.3.19;e1071=1.7.14
+"diagnostic","status","seconds","error"
+"checkpoint review: cal_region","success",46.2900000000081,
+"checkpoint review: base_resid","success",26.1600000000035,
+"checkpoint review: status_by_A","success",2.61000000001513,
+"checkpoint review: cal_prog","success",0.279999999998836,
+"checkpoint review: cal_prog_all","success",2.05999999999767,
+"checkpoint review: joint_resid","success",0.880000000004657,
+"checkpoint review: cal_compare","success",41.6999999999825,
+"checkpoint review: cal_losses","success",189.660000000003,
+"checkpoint review: q_compare","success",0.0599999999976717,
+"checkpoint review: q_validate","success",0.0400000000081491,
+"checkpoint review: q_resid_cmp","success",0.0700000000069849,
+"checkpoint review: q_resid_val","success",0.0799999999871943,
+"checkpoint review: q_resid_sel","success",0.0400000000081491,
+"checkpoint review: q_resid_fit","success",0.0299999999988358,
+"checkpoint review: mnar_points","success",1.01999999998952,
+"checkpoint review: mnar_two_part","success",4.66000000000349,
+"pi_treatment_contrast","success",0.0899999999965075,
+"subgroup ATTs","success",6.13000000000466,
+"structural-zero pi audit","success",0.0899999999965075,
+"ATT balance by outer fold","success",149.050000000017,
+"ATT imbalance among unadjusted candidates","success",0.160000000003492,
+"ATT overlap bins","success",251.710000000021,
+"ATT balance within subgroups","success",1815.09,
+"ATT overlap by Wave I CES-D band","success",1.25,
+"ATT balance on nonlinear terms","success",1.57999999998719,
+"prognostic score balance","success",2.20999999999185,
+"fixed additive ATT bias sensitivity","success",0.119999999995343,
+"att MNAR breakdown point","success",100.25,
+"att fixed-nuisance extreme-mean bounds","success",92.7200000000012,
+"att MNAR calibrated sensitivity","success",412.850000000006,
+"expanded_wave2_completion","success",14208.8,

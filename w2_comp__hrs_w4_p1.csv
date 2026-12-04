@@ -1,0 +1,16 @@
+# File:          w2_comp__hrs_w4_p1.csv
+# Generated:     2026-12-03 20:57:16 EST
+# Base name:     wave2_completion_model.csv
+# Outcome:       family=HoursWorked, wave=4, member=NA
+# Run ID:        2026-12-02_080854__pid8528
+# Pipeline seed: 1
+# Pipeline ver.: v8.44_p01-61_forcedW_auditR4
+# Script MD5:    dad69f8cee270f6079d3f40d7e27cfa4
+# Analysis spec: 0465f953833dc5d000fc74015a4ddb0e
+# Run config:    5ee59839329a2beea8f73b3b35f7a453
+# Run label:     p1
+# Outcome def:   mortality-inclusive outcome; NDIDD19Y/NDIDD19M month-timed before IYEAR4/IMONTH4 for interviewed respondents; no-interview deaths on or before the latest complete interview month in the wave file are classified before the fieldwork endpoint assigned observed zero when classified pre-outcome; unconditional current weekly hours in questionnaire-qualifying jobs (>=10 h/week), capped at 120; Contribution to US labor supply with active-duty military, including those recorded overseas without an interview at 39.43 assigned weekly hours; documented nonresident/institution/death zeros; unresolved contributions missing; fixed cohort, not BLS LFPR
+# R version:     4.4.1
+# Package vers.: haven=2.5.4;dplyr=1.2.1;purrr=1.2.2;SuperLearner=2.0.29;glmnet=4.1.8;survey=4.4.2;ranger=0.16.0;xgboost=1.7.8.1;Matrix=1.7.4;earth=5.3.3;mgcv=1.9.1;nnet=7.3.19;e1071=1.7.14
+"n","n_complete","n_incomplete","weighted_completion_rate","cross_fitted_weighted_auc","cross_fitted_weighted_brier","cross_fitted_weighted_logloss","prediction_min","prediction_p01","prediction_median","prediction_p99","prediction_max","n_predictors_raw","predictor_selection","validation_scope"
+18924,13500,5424,0.744185638398612,0.820011285165114,0.114036803152028,0.384687840720828,0.0196523947483124,0.0991520484395988,0.844563905749354,0.966364837209075,0.979165375842553,983,"protected_plus_prior_causal_screen_union","fold_held_out_fits; predictor_selection_not_nested_in_completion_folds"

@@ -1,0 +1,19 @@
+# File:          mnar_bd__hrs_w4_p1.csv
+# Generated:     2026-12-03 16:52:01 EST
+# Base name:     att_mnar_breakdown_point.csv
+# Outcome:       family=HoursWorked, wave=4, member=NA
+# Run ID:        2026-12-02_080854__pid8528
+# Pipeline seed: 1
+# Pipeline ver.: v8.44_p01-61_forcedW_auditR4
+# Script MD5:    dad69f8cee270f6079d3f40d7e27cfa4
+# Analysis spec: 0465f953833dc5d000fc74015a4ddb0e
+# Run config:    5ee59839329a2beea8f73b3b35f7a453
+# Run label:     p1
+# Outcome def:   mortality-inclusive outcome; NDIDD19Y/NDIDD19M month-timed before IYEAR4/IMONTH4 for interviewed respondents; no-interview deaths on or before the latest complete interview month in the wave file are classified before the fieldwork endpoint assigned observed zero when classified pre-outcome; unconditional current weekly hours in questionnaire-qualifying jobs (>=10 h/week), capped at 120; Contribution to US labor supply with active-duty military, including those recorded overseas without an interview at 39.43 assigned weekly hours; documented nonresident/institution/death zeros; unresolved contributions missing; fixed cohort, not BLS LFPR
+# R version:     4.4.1
+# Package vers.: haven=2.5.4;dplyr=1.2.1;purrr=1.2.2;SuperLearner=2.0.29;glmnet=4.1.8;survey=4.4.2;ranger=0.16.0;xgboost=1.7.8.1;Matrix=1.7.4;earth=5.3.3;mgcv=1.9.1;nnet=7.3.19;e1071=1.7.14
+"direction","delta1_multiplier","delta0_multiplier","breakdown_delta_sd_signed","breakdown_delta_sd_abs","breakdown_delta_outcome_units","net_shift_at_breakdown","adjusted_att_at_breakdown","primary_att","primary_ci_lower","primary_ci_upper","outcome_sd_used","leverage_treated_arm","leverage_control_arm","searched_max_sd","fixed_nuisance","primary_se_held_fixed","configured_outcome_cap_held_fixed","note"
+"treated_arm_only",1,0,0.269230281369399,0.269230281369399,5.49655567734975,0.844545752946704,-1.85285021245273,-2.69739596539943,-4.55024617785216,-0.844545752946704,20.4158152247673,0.153649995110013,0.156805969088524,3,TRUE,TRUE,TRUE,"Smallest departure from MAR at which the 95% interval first admits the null."
+"control_arm_only",0,1,-0.263811586104366,0.263811586104366,5.38592859605951,0.844545752946705,-1.85285021245273,-2.69739596539943,-4.55024617785216,-0.844545752946704,20.4158152247673,0.153649995110013,0.156805969088524,3,TRUE,TRUE,TRUE,"Smallest departure from MAR at which the 95% interval first admits the null."
+"opposing_arms_separation",0.5,-0.5,0.266493391567902,0.266493391567902,5.44067984087184,0.844545752946704,-1.85285021245273,-2.69739596539943,-4.55024617785216,-0.844545752946704,20.4158152247673,0.153649995110013,0.156805969088524,3,TRUE,TRUE,TRUE,"Smallest departure from MAR at which the 95% interval first admits the null."
+"common_shift_both_arms",1,1,,,,,,-2.69739596539943,-4.55024617785216,-0.844545752946704,20.4158152247673,0.153649995110013,0.156805969088524,3,TRUE,TRUE,TRUE,"No breakdown within +/- 3.00 SD in this direction."
