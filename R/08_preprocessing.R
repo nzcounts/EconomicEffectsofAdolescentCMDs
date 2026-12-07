@@ -1,8 +1,4 @@
-# Generated from the reviewed v8.28 production source.
-# Original lines: 5654-5928.
-# Module role: Fold-pure final-W preprocessing.
-# See docs/REFACTOR_AUDIT.md for the exact transformation record.
-
+# Fit preprocessing on training folds and apply it to held-out observations.
 # 6) FINAL W PREPROCESSING HELPERS
 # =============================================================================
 # Plain-English role: these helpers learn preprocessing rules on each final
@@ -48,7 +44,8 @@ prep_numeric_train <- function(x, cfg_gp, cfg_pre, support = NULL, variable_name
   ux <- sort(unique(x_ok))
   is_binary <- length(ux) <= 2L && all(ux %in% c(0, 1))
   is_low_cardinality <- length(ux) <= (cfg_pre$factor_unique_threshold %||% 10L)
-  do_winsor <- !(is_indicator || is_binary || is_low_cardinality)
+  do_winsor <- !(is_indicator || is_binary || is_low_cardinality ||
+                   identical(variable_name, "MHSum_W1") || identical(variable_name, "SurveyWeight_cov"))
   if (is_indicator || is_binary) {
     return(list(mu = 0, s = 1, win_q = c(-Inf, Inf), fill = 0,
                 identity = TRUE, n_obs_original = n_obs, p_obs_original = p_obs))
@@ -61,7 +58,9 @@ prep_numeric_train <- function(x, cfg_gp, cfg_pre, support = NULL, variable_name
   if (!is.finite(mu)) mu <- 0
   if (!is.finite(sdev) || sdev < cfg_pre$scale_eps) sdev <- 1
   list(mu = mu, s = sdev, win_q = win_q, fill = stats::median(win, na.rm = TRUE),
-       identity = FALSE, n_obs_original = n_obs, p_obs_original = p_obs)
+       identity = FALSE, n_obs_original = n_obs, p_obs_original = p_obs,
+       # how many observed training values each cap moved (audit only).
+       n_capped_low = sum(x_ok < win_q[1]), n_capped_high = sum(x_ok > win_q[2]))
 }
 
 apply_numeric_transform <- function(x, prep) {
@@ -92,7 +91,7 @@ prep_factor_train <- function(x, cfg_gp, cfg_pre, A = NULL,
                               preserve_substantive_levels = FALSE) {
   x_chr <- canonicalize_factor_text(x)
   is_na <- is.na(x_chr)
-
+  
   other_label   <- cfg_pre$factor_other_label   %||% "_Other_"
   missing_label <- cfg_pre$factor_missing_label %||% "Missing"
   skip_label    <- cfg_pre$factor_skip_label    %||% "Skip"
@@ -101,7 +100,7 @@ prep_factor_train <- function(x, cfg_gp, cfg_pre, A = NULL,
                              if (skip_present) skip_label else character(0),
                              other_label))
   x_chr[is_na] <- missing_label
-
+  
   tab <- table(x_chr, useNA = "no")
   if (length(tab) == 0L) {
     return(list(
@@ -114,13 +113,13 @@ prep_factor_train <- function(x, cfg_gp, cfg_pre, A = NULL,
       observed_substantive_levels = character(0)
     ))
   }
-
+  
   observed_substantive <- setdiff(unique(x_chr), special_levels)
   if (!isTRUE(preserve_substantive_levels)) {
     rare_levels <- names(tab)[tab < cfg_gp$rare_level_min_n &
                                 !(names(tab) %in% special_levels)]
     if (length(rare_levels)) x_chr[x_chr %in% rare_levels] <- other_label
-
+    
     min_exp <- cfg_gp$factor_min_exposed_per_level %||% 0L
     if (!is.null(A) && min_exp > 0L && length(A) == length(x_chr)) {
       A01 <- suppressWarnings(as.integer(A))
@@ -135,7 +134,7 @@ prep_factor_train <- function(x, cfg_gp, cfg_pre, A = NULL,
       ]
       if (length(low_exp_levels)) x_chr[x_chr %in% low_exp_levels] <- other_label
     }
-
+    
     current_levels <- unique(x_chr)
     if (length(current_levels) > cfg_gp$factor_max_levels_after_collapse) {
       ordinary_by_frequency <- setdiff(
@@ -147,14 +146,14 @@ prep_factor_train <- function(x, cfg_gp, cfg_pre, A = NULL,
       x_chr[!(x_chr %in% keep_levels)] <- other_label
     }
   }
-
+  
   # Deterministic ordering prevents fold-dependent reference categories caused
   # solely by row order. Protected H1FS variables retain every substantive
   # category observed in the training fold; unseen validation categories map
   # to _Other_ through the frozen recipe.
   final_levels <- deterministic_factor_levels(x_chr, special_levels)
   if (length(final_levels) < 2L) final_levels <- unique(c(final_levels, other_label))
-
+  
   list(
     levels = final_levels,
     other_label = other_label,
@@ -168,16 +167,16 @@ prep_factor_train <- function(x, cfg_gp, cfg_pre, A = NULL,
 
 apply_factor_transform <- function(x, prep) {
   x_chr <- canonicalize_factor_text(x)
-
+  
   levels_safe <- unique(c(
     prep$levels,
     prep$missing_label,
     prep$other_label
   ))
-
+  
   x_chr[is.na(x_chr)] <- prep$missing_label
   x_chr[!(x_chr %in% levels_safe)] <- prep$other_label
-
+  
   f <- factor(x_chr, levels = levels_safe)
   mm_full <- stats::model.matrix(
     ~ f,
@@ -201,8 +200,56 @@ apply_factor_transform <- function(x, prep) {
 # v5: enforces a HARD stop at hard_max_processed_columns to prevent RAM
 # blowouts on the small-memory workstations used for this project.
 
+# drop exact duplicate columns of a processed design. Candidates are found
+# by two fixed projections of each column (computed in blocks, so the design is never
+# copied whole) and confirmed by exact comparison. The first column of each identical set
+# is kept; columns of never_drop_vars are always kept. Recipes left with no column are
+# removed and group ids renumbered, so names(recipes)[group] still maps columns to variables.
+drop_duplicate_design_columns <- function(X, groups, recipes, never_drop_vars = character(0),
+                                          block = 256L) {
+  empty <- data.frame(column = character(0), variable = character(0),
+                      duplicate_of = character(0), stringsAsFactors = FALSE)
+  p <- ncol(X); n <- nrow(X)
+  if (is.null(p) || p < 2L || n < 1L) return(list(X = X, group = groups, recipes = recipes, dropped = empty))
+  r1 <- sin(seq_len(n) * 1.6180339887 + 0.5); r2 <- cos(seq_len(n) * 0.5772156649 + 0.25)
+  s1 <- s2 <- numeric(p); nf <- integer(p)
+  for (b0 in seq(1L, p, by = block)) {
+    blk <- b0:min(p, b0 + block - 1L)
+    B <- X[, blk, drop = FALSE]; storage.mode(B) <- "double"
+    bad <- !is.finite(B); nf[blk] <- colSums(bad); B[bad] <- 0
+    s1[blk] <- drop(crossprod(B, r1)); s2[blk] <- drop(crossprod(B, r2))
+  }
+  key <- paste(sprintf("%.17g", s1), sprintf("%.17g", s2), nf, sep = "|")
+  var_of_col <- names(recipes)[groups]
+  nd <- unique(as.character(never_drop_vars))
+  protect <- strip_missing_suffix(var_of_col) %in% nd | var_of_col %in% nd |
+    tolower(strip_missing_suffix(var_of_col)) %in% tolower(nd)
+  drop <- rep(FALSE, p); dup_of <- rep(NA_character_, p)
+  sets <- split(seq_len(p), key)
+  sets <- sets[lengths(sets) > 1L]
+  for (idx in sets) {
+    kept <- integer(0)
+    for (j in idx) {
+      xj <- unname(X[, j])
+      hit <- NA_integer_
+      for (i in kept) if (identical(unname(X[, i]), xj)) { hit <- i; break }
+      if (!is.na(hit) && !protect[j]) {
+        drop[j] <- TRUE; dup_of[j] <- colnames(X)[hit]
+      } else kept <- c(kept, j)
+    }
+  }
+  if (!any(drop)) return(list(X = X, group = groups, recipes = recipes, dropped = empty))
+  vk <- var_of_col[!drop]
+  rec2 <- recipes[names(recipes) %in% vk]
+  list(X = X[, !drop, drop = FALSE], group = match(vk, names(rec2)), recipes = rec2,
+       dropped = data.frame(column = colnames(X)[drop], variable = var_of_col[drop],
+                            duplicate_of = dup_of[drop], stringsAsFactors = FALSE))
+}
+
 build_grouped_design_train <- function(df, cfg_gp, cfg_pre, hard_max_cols = NULL,
-                                       A = NULL, protected_raw_vars = character(0)) {
+                                       A = NULL, protected_raw_vars = character(0),
+                                       drop_duplicate_cols = FALSE, never_drop_vars = character(0),
+                                       label = "design") {
   if (ncol(df) == 0L) return(list(X = matrix(0, nrow = nrow(df), ncol = 0),
                                   group = integer(0), recipes = list()))
   protected_raw_vars <- unique(as.character(protected_raw_vars %||% character(0)))
@@ -249,6 +296,16 @@ build_grouped_design_train <- function(df, cfg_gp, cfg_pre, hard_max_cols = NULL
     return(list(X = matrix(0, nrow = nrow(df), ncol = 0),
                 group = integer(0), recipes = recipes))
   X <- do.call(cbind, mats)
+  if (isTRUE(drop_duplicate_cols)) {
+    mats <- NULL   # free the per-variable blocks before the (column-subset) copy below
+    dd <- drop_duplicate_design_columns(X, groups, recipes,
+                                        never_drop_vars = unique(c(never_drop_vars, protected_raw_vars)))
+    if (nrow(dd$dropped))
+      message(sprintf("    [%s] dropped %d exact duplicate processed column(s) of %d (%d variable(s) left with no column).",
+                      label, nrow(dd$dropped), ncol(X), length(recipes) - length(dd$recipes)))
+    return(list(X = dd$X, group = dd$group, recipes = dd$recipes,
+                duplicate_columns_dropped = dd$dropped))
+  }
   list(X = X, group = groups, recipes = recipes)
 }
 

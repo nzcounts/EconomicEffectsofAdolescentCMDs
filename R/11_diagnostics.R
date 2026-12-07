@@ -1,8 +1,4 @@
-# Generated from the reviewed v8.28 production source.
-# Original lines: 10370-13032.
-# Module role: Peer-review diagnostics.
-# See docs/REFACTOR_AUDIT.md for the exact transformation record.
-
+# Summarize model fit, overlap, balance and sensitivity.
 # 9) PEER-REVIEW DIAGNOSTICS
 # =============================================================================
 # Plain-English role: produce the standard set of figures and tables a
@@ -42,7 +38,7 @@ build_output_inventory <- function(cfg) {
     dims <- c(NA_integer_, NA_integer_)
     if (ext == "csv") {
       z <- tryCatch(utils::read.csv(path, stringsAsFactors = FALSE,
-        check.names = FALSE, comment.char = "#"), error = function(e) NULL)
+                                    check.names = FALSE, comment.char = "#"), error = function(e) NULL)
       if (!is.null(z)) dims <- c(nrow(z), ncol(z))
     }
     data.frame(
@@ -86,6 +82,8 @@ validate_output_bundle <- function(cfg, inventory = NULL) {
 }
 
 build_diagnostic_fit_bundle <- function(cfg, main_df, tmle_fit) {
+  cfg <- adopt_fit_g_bound(cfg,tmle_fit)
+
   if (is.null(tmle_fit) || is.null(tmle_fit$att_components))
     stop("Diagnostic bundle requires a completed ATT fit.", call. = FALSE)
   ac <- tmle_fit$att_components
@@ -137,6 +135,31 @@ build_diagnostic_fit_bundle <- function(cfg, main_df, tmle_fit) {
     att_influence_function = ac$D_att,
     att_mu1_influence_function = ac$D_mu1,
     att_mu0_influence_function = ac$D_mu0,
+    schema="addhealth_diagnostic_bundle_v2",
+    complete_fit=tmle_fit, resolved_cfg=cfg,
+    diagnostic_W_by_fold=tmle_fit$diagnostic_W_by_fold,
+    Q1_initial_bounded = tmle_fit$Qbar1W,
+    Q0_initial_bounded = tmle_fit$Qbar0W,
+    Q_A_initial_bounded = tmle_fit$QbarAW,
+    Q0_initial_orig = ac$Qbar0W_initial_orig,
+    y_lower = tmle_fit$y_lower, y_upper = tmle_fit$y_upper,
+    y_range = tmle_fit$y_range,
+    g_uncalibrated = ac$gn_uncalibrated,
+    pi_A_uncalibrated = ac$pi_AW_uncalibrated,
+    pi_1_raw = tmle_fit$pi_1W_raw, pi_0_raw = tmle_fit$pi_0W_raw,
+    pi_AW_alt_raw = tmle_fit$pi_AW_alt_raw,
+    pi_1_alt_raw = tmle_fit$pi_1W_alt_raw,
+    pi_0_alt_raw = tmle_fit$pi_0W_alt_raw,
+    pi_alt_status = tmle_fit$pi_alt_status,
+    structural_zero = tmle_fit$structural_zero,
+    eligibility=tmle_fit$eligibility, military=tmle_fit$military,
+    known1W=tmle_fit$known1W, known0W=tmle_fit$known0W, assigned_value=tmle_fit$assigned_value,
+    structural_zero_source = tmle_fit$structural_zero_source,
+    epsilon_mu1 = ac$eps_mu1, epsilon_mu0 = ac$eps_mu0,
+    epsilon_att = ac$eps_att,
+    g_lower_used = cfg$final_tmle$g_lower, g_upper_used = cfg$final_tmle$g_upper,
+    pi_lower_used = cfg$final_tmle$pi_lower, pi_upper_used = cfg$final_tmle$pi_upper,
+    g_calibration_audit = ac$g_calibration_audit,
     run_manifest = tmle_fit$run_manifest,
     superlearner_log = tmle_fit$sl_log,
     selection_log = tmle_fit$selection_log,
@@ -191,7 +214,7 @@ weighted_auc_tie_corrected <- function(y, score, w) {
   neg_total <- sum(w[y == 0L])
   den <- pos_total * neg_total
   if (!is.finite(den) || den <= 0) return(NA_real_)
-
+  
   ord <- order(score, na.last = NA)
   y <- y[ord]; score <- score[ord]; w <- w[ord]
   runs <- rle(score)
@@ -209,6 +232,49 @@ weighted_auc_tie_corrected <- function(y, score, w) {
   pmin(pmax(concordant / den, 0), 1)
 }
 
+# a diagnostic that returns a data frame whose status column says it is
+# disabled (for example "residual_Q_disabled") is logged as skipped_disabled, not success.
+diagnostic_returned_disabled <- function(value) {
+  is.data.frame(value) && nrow(value) > 0L && "status" %in% names(value) &&
+    all(grepl("disabled", as.character(value$status), fixed = TRUE))
+}
+
+# small-count suppression for published person counts, off by default
+# (diagnostics$suppress_small_counts). Counts from 1 to small_count_min_n - 1 in the NAMED
+# person-count columns become NA and small_count_suppressed flags the row. Never applied by
+# column-name pattern (that would also blank fold counts).
+suppress_small_counts <- function(df, cols, cfg, min_n = NULL) {
+  if (!isTRUE(cfg$diagnostics$suppress_small_counts %||% FALSE) || !is.data.frame(df) || !nrow(df))
+    return(df)
+  min_n <- as.numeric(min_n %||% cfg$diagnostics$small_count_min_n %||% 10)
+  cols <- intersect(as.character(cols), names(df))
+  if (!length(cols)) return(df)
+  flag <- rep(FALSE, nrow(df))
+  for (cc in cols) {
+    v <- suppressWarnings(as.numeric(df[[cc]]))
+    hit <- is.finite(v) & v >= 1 & v < min_n
+    if (any(hit)) { df[[cc]][hit] <- NA; flag <- flag | hit }
+  }
+  df$small_count_suppressed <- flag
+  df
+}
+review_person_count_columns <- function(name) {
+  switch(name,
+         cal_region = , cal_losses = c("n", "n_treated", "n_controls"),
+         mnar_two_part = c("excluded_eligible_missing", "n_unresolved_treated", "n_unresolved_control"),
+         character(0))
+}
+
+# the Wave II completion outputs are descriptive. Their completion-model
+# screening is not nested within folds (the reported AUC may be optimistic) and the estimator
+# does not use them.
+label_wave2_completion_descriptive <- function(df) {
+  if (!is.data.frame(df) || !nrow(df)) return(df)
+  df$interpretation <- paste0("descriptive only: completion-model screening not nested within ",
+                              "folds (AUC may be optimistic); not used by the estimator")
+  df
+}
+
 capture_optional_diagnostic <- function(label, fun) {
   started <- proc.time()[3]
   tryCatch({
@@ -216,7 +282,8 @@ capture_optional_diagnostic <- function(label, fun) {
     list(
       value = value,
       status = data.frame(
-        diagnostic = as.character(label), status = "success",
+        diagnostic = as.character(label),
+        status = if (diagnostic_returned_disabled(value)) "skipped_disabled" else "success",
         seconds = proc.time()[3] - started, error = NA_character_,
         stringsAsFactors = FALSE))
   }, error = function(e) {
@@ -243,60 +310,101 @@ balance_factor_levels <- function(x, group, w_pre, w_post, variable, comparison)
   levs <- levels(ff)
   if (length(levs) < 2L) return(data.frame())
 
-  one_set <- function(w, stage) {
-    rows <- lapply(levs, function(lev) {
-      z <- as.integer(ff == lev)
-      ok1 <- group == 1L & is.finite(w) & w > 0
-      ok0 <- group == 0L & is.finite(w) & w > 0
-      if (sum(ok1) < 5L || sum(ok0) < 5L) {
-        p1 <- p0 <- smd <- NA_real_
-      } else {
-        p1 <- stats::weighted.mean(z[ok1], w[ok1])
-        p0 <- stats::weighted.mean(z[ok0], w[ok0])
-        pp <- (p1 + p0) / 2
-        sp <- sqrt(pp * (1 - pp))
-        smd <- if (is.finite(sp) && sp > 0) (p1 - p0) / sp else NA_real_
-      }
-      data.frame(
-        comparison = comparison, variable = variable, level = lev,
-        stage = stage, prevalence_group1 = p1, prevalence_group0 = p0,
-        smd = smd, abs_smd = abs(smd), stringsAsFactors = FALSE)
-    })
-    do.call(rbind, rows)
+  prevalences <- function(w, z) {
+    ok1 <- group == 1L & is.finite(w) & w > 0
+    ok0 <- group == 0L & is.finite(w) & w > 0
+    if (sum(ok1) < 5L || sum(ok0) < 5L) return(c(NA_real_, NA_real_))
+    c(stats::weighted.mean(z[ok1], w[ok1]), stats::weighted.mean(z[ok0], w[ok0]))
   }
-  rbind(one_set(w_pre, "pre"), one_set(w_post, "post"))
+  rows <- lapply(levs, function(lev) {
+    z <- as.integer(ff == lev)
+    p_pre <- prevalences(w_pre, z); p_post <- prevalences(w_post, z)
+    sd_of <- function(p) { pp <- mean(p); s <- sqrt(pp * (1 - pp)); if (is.finite(s) && s > 0) s else NA_real_ }
+    sd_pooled <- sd_of(p_pre)
+    sd_fixed <- if (identical(balance_sd_mode(), "group1")) sd_of(p_pre[1L]) else sd_pooled   
+    if (is.na(sd_fixed)) sd_fixed <- sd_pooled
+    smd_pre <- (p_pre[1L] - p_pre[2L]) / sd_fixed
+    smd_post <- (p_post[1L] - p_post[2L]) / sd_fixed
+    smd_post_moving <- (p_post[1L] - p_post[2L]) / sd_of(p_post)
+    data.frame(
+      comparison = comparison, variable = variable, level = lev,
+      stage = c("pre", "post"),
+      prevalence_group1 = c(p_pre[1L], p_post[1L]), prevalence_group0 = c(p_pre[2L], p_post[2L]),
+      smd = c(smd_pre, smd_post), abs_smd = abs(c(smd_pre, smd_post)),
+      smd_moving_sd = c(smd_pre, smd_post_moving),
+      smd_pooled_sd = c(p_pre[1L] - p_pre[2L], p_post[1L] - p_post[2L]) / sd_pooled,   
+      stringsAsFactors = FALSE)
+  })
+  out <- do.call(rbind, rows)
+  out[order(match(out$stage, c("pre", "post"))), , drop = FALSE]
 }
 
-balance_one_variable <- function(x, group, w_pre, w_post, variable) {
+balance_sd_mode <- function() getOption("addhealth.balance_sd_denominator", "group1")
+
+# weighted two-sample Kolmogorov-Smirnov statistic, the largest
+# vertical distance between the two groups' weighted empirical distribution functions.
+weighted_ks_statistic <- function(x1, w1, x0, w0) {
+  if (length(x1) < 2L || length(x0) < 2L || sum(w1) <= 0 || sum(w0) <= 0) return(NA_real_)
+  pts <- sort(unique(c(x1, x0)))
+  m1 <- numeric(length(pts)); m0 <- numeric(length(pts))
+  s1 <- rowsum(w1, match(x1, pts)); s0 <- rowsum(w0, match(x0, pts))
+  m1[as.integer(rownames(s1))] <- s1[, 1L]
+  m0[as.integer(rownames(s0))] <- s0[, 1L]
+  max(abs(cumsum(m1) / sum(w1) - cumsum(m0) / sum(w0)))
+}
+
+# extended = FALSE skips the moving-SD SMD, variance ratios and KS
+# statistics (used by the all-candidate scan, which keeps only the SMDs).
+balance_one_variable <- function(x, group, w_pre, w_post, variable, extended = TRUE) {
   group <- as.integer(group)
   if (!all(group %in% c(0L, 1L)))
     stop("Balance group must be coded 0/1.", call. = FALSE)
   if (is.numeric(x) || is.integer(x)) {
     xx <- suppressWarnings(as.numeric(x))
     observed <- is.finite(xx)
-    smd_num <- function(w) {
-      ok1 <- group == 1L & observed & is.finite(w) & w > 0
-      ok0 <- group == 0L & observed & is.finite(w) & w > 0
-      if (sum(ok1) < 5L || sum(ok0) < 5L) return(NA_real_)
-      m1 <- stats::weighted.mean(xx[ok1], w[ok1])
-      m0 <- stats::weighted.mean(xx[ok0], w[ok0])
-      v1 <- weighted_var_safe(xx[ok1], w[ok1])
-      v0 <- weighted_var_safe(xx[ok0], w[ok0])
-      sp <- sqrt(mean(c(v1, v0), na.rm = TRUE))
-      if (!is.finite(sp) || sp <= 0) return(NA_real_)
-      (m1 - m0) / sp
+    ok_of <- function(w, g) group == g & observed & is.finite(w) & w > 0
+    enough <- function(w) sum(ok_of(w, 1L)) >= 5L && sum(ok_of(w, 0L)) >= 5L
+    group_var <- function(w, g) { ok <- ok_of(w, g); weighted_var_safe(xx[ok], w[ok]) }
+    sd_pooled <- if (enough(w_pre)) sqrt(mean(c(group_var(w_pre, 1L), group_var(w_pre, 0L)), na.rm = TRUE)) else NA_real_
+    if (!is.finite(sd_pooled) || sd_pooled <= 0) sd_pooled <- NA_real_
+    # group 1's SD before weighting by default (pooled where it is not positive).
+    sd_fixed <- if (identical(balance_sd_mode(), "group1") && enough(w_pre)) sqrt(group_var(w_pre, 1L)) else sd_pooled
+    if (!is.finite(sd_fixed) || sd_fixed <= 0) sd_fixed <- sd_pooled
+    mean_diff <- function(w) {
+      if (!enough(w)) return(NA_real_)
+      ok1 <- ok_of(w, 1L); ok0 <- ok_of(w, 0L)
+      stats::weighted.mean(xx[ok1], w[ok1]) - stats::weighted.mean(xx[ok0], w[ok0])
     }
-    missing_smd <- function(w) {
-      miss <- as.integer(!observed)
+    smd_moving <- function(w) {
+      if (!enough(w)) return(NA_real_)
+      sp <- sqrt(mean(c(group_var(w, 1L), group_var(w, 0L)), na.rm = TRUE))
+      if (!is.finite(sp) || sp <= 0) return(NA_real_)
+      mean_diff(w) / sp
+    }
+    variance_ratio <- function(w) {
+      if (!enough(w)) return(NA_real_)
+      v0 <- group_var(w, 0L)
+      if (!is.finite(v0) || v0 <= 0) return(NA_real_)
+      group_var(w, 1L) / v0
+    }
+    ks <- function(w) {
+      if (!enough(w)) return(NA_real_)
+      ok1 <- ok_of(w, 1L); ok0 <- ok_of(w, 0L)
+      weighted_ks_statistic(xx[ok1], w[ok1], xx[ok0], w[ok0])
+    }
+    miss <- as.integer(!observed)
+    miss_prev <- function(w) {
       ok1 <- group == 1L & is.finite(w) & w > 0
       ok0 <- group == 0L & is.finite(w) & w > 0
-      if (sum(ok1) < 5L || sum(ok0) < 5L) return(NA_real_)
-      p1 <- stats::weighted.mean(miss[ok1], w[ok1])
-      p0 <- stats::weighted.mean(miss[ok0], w[ok0])
-      pp <- (p1 + p0) / 2
-      sp <- sqrt(pp * (1 - pp))
-      if (!is.finite(sp) || sp <= 0) return(if (isTRUE(all.equal(p1, p0))) 0 else NA_real_)
-      (p1 - p0) / sp
+      if (sum(ok1) < 5L || sum(ok0) < 5L) return(c(NA_real_, NA_real_))
+      c(stats::weighted.mean(miss[ok1], w[ok1]), stats::weighted.mean(miss[ok0], w[ok0]))
+    }
+    mp_pre <- miss_prev(w_pre); mp_post <- miss_prev(w_post)
+    miss_sd <- { pp <- mean(mp_pre); sqrt(pp * (1 - pp)) }
+    missing_smd <- function(p) {
+      if (anyNA(p)) return(NA_real_)
+      if (!is.finite(miss_sd) || miss_sd <= 0) return(if (isTRUE(all.equal(p[1L], p[2L]))) 0 else NA_real_)
+      (p[1L] - p[2L]) / miss_sd
     }
     obs1 <- group == 1L & observed
     obs0 <- group == 0L & observed
@@ -308,16 +416,21 @@ balance_one_variable <- function(x, group, w_pre, w_post, variable) {
       any(!is.finite(post_ess) | post_ess < 5)
     return(data.frame(
       variable = variable, type = "numeric",
-      smd_pre = smd_num(w_pre), smd_post = smd_num(w_post),
+      smd_pre = mean_diff(w_pre) / sd_fixed, smd_post = mean_diff(w_post) / sd_fixed,
+      smd_pre_pooled_sd = mean_diff(w_pre) / sd_pooled, smd_post_pooled_sd = mean_diff(w_post) / sd_pooled,   
       max_level = NA_character_,
       n_observed_group1 = sum(obs1), n_observed_group0 = sum(obs0),
       ess_observed_group1_pre = ess_pre_1,
       ess_observed_group0_pre = ess_pre_0,
       ess_observed_group1_post = ess_post_1,
       ess_observed_group0_post = ess_post_0,
-      missing_smd_pre = missing_smd(w_pre),
-      missing_smd_post = missing_smd(w_post),
+      missing_smd_pre = missing_smd(mp_pre),
+      missing_smd_post = missing_smd(mp_post),
       sparse_observed_support = sparse,
+      smd_post_moving_sd = if (extended) smd_moving(w_post) else NA_real_,
+      variance_ratio_pre = if (extended) variance_ratio(w_pre) else NA_real_,
+      variance_ratio_post = if (extended) variance_ratio(w_post) else NA_real_,
+      ks_pre = if (extended) ks(w_pre) else NA_real_, ks_post = if (extended) ks(w_post) else NA_real_,
       stringsAsFactors = FALSE))
   }
 
@@ -327,16 +440,31 @@ balance_one_variable <- function(x, group, w_pre, w_post, variable) {
   post <- level_rows[level_rows$stage == "post", , drop = FALSE]
   idx_pre <- if (any(is.finite(pre$smd))) which.max(pre$abs_smd) else NA_integer_
   idx_post <- if (any(is.finite(post$smd))) which.max(post$abs_smd) else NA_integer_
+  # effective sizes of the reported (worst) level in each group, so the
+  # love-plot sparsity rule applies to factors as to numeric variables.
+  x_lev <- as.character(x); x_lev[is.na(x_lev)] <- "Missing"
+  level_ess <- function(wv, idx, tabl) {
+    if (is.na(idx)) return(c(NA_real_, NA_real_))
+    in_l <- x_lev == tabl$level[idx]
+    c(kish_eff_n(wv[group == 1L & in_l]), kish_eff_n(wv[group == 0L & in_l]))
+  }
+  ess_lev_pre <- level_ess(w_pre, idx_pre, pre)
+  ess_lev_post <- level_ess(w_post, idx_post, post)
   data.frame(
     variable = variable, type = "factor",
     smd_pre = if (is.na(idx_pre)) NA_real_ else pre$smd[idx_pre],
     smd_post = if (is.na(idx_post)) NA_real_ else post$smd[idx_post],
+    smd_pre_pooled_sd = if (is.na(idx_pre)) NA_real_ else pre$smd_pooled_sd[idx_pre],   
+    smd_post_pooled_sd = if (is.na(idx_post)) NA_real_ else post$smd_pooled_sd[idx_post],
     max_level = if (is.na(idx_post)) NA_character_ else post$level[idx_post],
     n_observed_group1 = NA_integer_, n_observed_group0 = NA_integer_,
-    ess_observed_group1_pre = NA_real_, ess_observed_group0_pre = NA_real_,
-    ess_observed_group1_post = NA_real_, ess_observed_group0_post = NA_real_,
+    ess_observed_group1_pre = ess_lev_pre[1L], ess_observed_group0_pre = ess_lev_pre[2L],
+    ess_observed_group1_post = ess_lev_post[1L], ess_observed_group0_post = ess_lev_post[2L],
     missing_smd_pre = NA_real_, missing_smd_post = NA_real_,
     sparse_observed_support = NA,
+    smd_post_moving_sd = if (is.na(idx_post)) NA_real_ else post$smd_moving_sd[idx_post],
+    variance_ratio_pre = NA_real_, variance_ratio_post = NA_real_,
+    ks_pre = NA_real_, ks_post = NA_real_,
     stringsAsFactors = FALSE)
 }
 
@@ -354,7 +482,9 @@ prepare_balance_variable <- function(x, rule, cfg_pre) {
 }
 
 make_balance_table <- function(df, cfg, group, post_weights, label,
-                               priority_vars = character(0)) {
+                               priority_vars = character(0), sd_denominator = "pooled") {
+  old_sd <- options(addhealth.balance_sd_denominator = sd_denominator)
+  on.exit(options(old_sd), add = TRUE)
   cand_all <- get_candidate_vars(df, cfg)
   priority_vars <- unique(intersect(as.character(priority_vars), cand_all))
   w_pre <- suppressWarnings(as.numeric(df[[cfg$analysis$weight_var]]))
@@ -363,13 +493,13 @@ make_balance_table <- function(df, cfg, group, post_weights, label,
   w_post[!is.finite(w_post) | w_post <= 0] <- NA_real_
   if (length(group) != nrow(df) || length(w_post) != nrow(df))
     stop("Balance inputs have inconsistent row counts.", call. = FALSE)
-
+  
   scan_started <- proc.time()[3]
   progress_every <- as.integer(cfg$diagnostics$balance_progress_every %||% 500L)
   if (!is.finite(progress_every) || progress_every < 1L) progress_every <- 500L
   msg(sprintf("  [diag] %s: scanning balance for %d eligible candidates...",
               label, length(cand_all)), cfg = cfg)
-
+  
   # Cache each candidate's summary for this exact (group, pre-weight,
   # post-weight) comparison. The detailed table reuses these summaries rather
   # than recalculating the same balance statistic after ranking candidates.
@@ -381,7 +511,7 @@ make_balance_table <- function(df, cfg, group, post_weights, label,
     rule <- get_missing_rule(df[[v]], cfg$preprocessing, variable_name = v)
     x_bal <- prepare_balance_variable(df[[v]], rule, cfg$preprocessing)
     ans <- tryCatch(
-      balance_one_variable(x_bal, group, w_pre, w_post, v),
+      balance_one_variable(x_bal, group, w_pre, w_post, v, extended = FALSE),   
       error = function(e) NULL)
     all_scan_details[v] <- list(ans)
     if (is.null(ans)) {
@@ -409,7 +539,7 @@ make_balance_table <- function(df, cfg, group, post_weights, label,
   ranking_score <- all_scan$max_abs_smd
   ranking_score[!is.finite(ranking_score)] <- -Inf
   scan_seconds <- proc.time()[3] - scan_started
-
+  
   remaining <- setdiff(cand_all, priority_vars)
   max_bal <- as.integer(cfg$diagnostics$max_balance_variables %||% length(cand_all))
   n_fill <- max(0L, max_bal - length(priority_vars))
@@ -426,10 +556,10 @@ make_balance_table <- function(df, cfg, group, post_weights, label,
       label, length(priority_vars), length(cand) - length(priority_vars),
       length(cand), length(cand_all)))
   }
-
+  
   rows <- list(); level_rows <- list()
   for (v in cand) {
-    ans <- all_scan_details[[v]]
+    ans <- NULL   # recomputed here with the extended statistics
     if (is.null(ans)) {
       rule <- get_missing_rule(df[[v]], cfg$preprocessing, variable_name = v)
       x_bal <- prepare_balance_variable(df[[v]], rule, cfg$preprocessing)
@@ -440,7 +570,7 @@ make_balance_table <- function(df, cfg, group, post_weights, label,
           v, label, conditionMessage(e)), call. = FALSE))
     }
     if (!is.null(ans)) rows[[v]] <- ans
-
+    
     # Factor-level output is intentionally computed only for the detailed
     # subset. Numeric/factor summary rows above are reused from the all-scan.
     rule <- get_missing_rule(df[[v]], cfg$preprocessing, variable_name = v)
@@ -460,6 +590,7 @@ make_balance_table <- function(df, cfg, group, post_weights, label,
     out <- data.frame(
       comparison = character(0), variable = character(0), type = character(0),
       smd_pre = numeric(0), smd_post = numeric(0),
+      smd_pre_pooled_sd = numeric(0), smd_post_pooled_sd = numeric(0),   
       abs_smd_pre = numeric(0), abs_smd_post = numeric(0),
       max_level = character(0),
       n_observed_group1 = integer(0), n_observed_group0 = integer(0),
@@ -469,6 +600,9 @@ make_balance_table <- function(df, cfg, group, post_weights, label,
       ess_observed_group0_post = numeric(0),
       missing_smd_pre = numeric(0), missing_smd_post = numeric(0),
       sparse_observed_support = logical(0),
+      smd_post_moving_sd = numeric(0),
+      variance_ratio_pre = numeric(0), variance_ratio_post = numeric(0),
+      ks_pre = numeric(0), ks_post = numeric(0),
       love_plot_eligible = logical(0),
       love_plot_exclusion_reason = character(0))
     attr(out, "factor_level_balance") <- levels_out
@@ -482,12 +616,14 @@ make_balance_table <- function(df, cfg, group, post_weights, label,
   out$abs_smd_post <- abs(out$smd_post)
   out <- out[, c(
     "comparison", "variable", "type", "smd_pre", "smd_post",
+    "smd_pre_pooled_sd", "smd_post_pooled_sd",   
     "abs_smd_pre", "abs_smd_post", "max_level",
     "n_observed_group1", "n_observed_group0",
     "ess_observed_group1_pre", "ess_observed_group0_pre",
     "ess_observed_group1_post", "ess_observed_group0_post",
     "missing_smd_pre", "missing_smd_post",
-    "sparse_observed_support")]
+    "sparse_observed_support",
+    "smd_post_moving_sd", "variance_ratio_pre", "variance_ratio_post", "ks_pre", "ks_post")]
   max_abs <- pmax(out$abs_smd_pre, out$abs_smd_post, na.rm = TRUE)
   max_abs[!is.finite(max_abs)] <- -Inf
   out <- out[order(-max_abs), , drop = FALSE]
@@ -498,7 +634,74 @@ make_balance_table <- function(df, cfg, group, post_weights, label,
   out
 }
 
-make_balance_table_for_vars <- function(df, cfg, vars, group, weights, label) {
+forced_confounder_descriptives <- function(df,cfg) {
+  vars <- get_mandatory_W(cfg)
+  assert_required_columns(df,vars,"forced-confounder descriptive dataset")
+  A <- normalize_binary_var(df[[cfg$analysis$exposure_var]],"descriptive exposure")
+  w <- as.numeric(df[[cfg$analysis$weight_var]])
+  cl <- as.character(df[[cfg$analysis$cluster_var]])
+  if (length(w)!=nrow(df) || any(!is.finite(w) | w<=0)) stop("Invalid descriptive weights.")
+  groups <- list(all=seq_len(nrow(df)), control=which(A==0L), treated=which(A==1L))
+  numeric_rows <- list(); category_rows <- list(); coverage <- list()
+  probs <- c(0,.01,.05,.25,.5,.75,.95,.99,1)
+  qnames <- c("min","p01","p05","p25","median","p75","p95","p99","max")
+  ess <- function(z) if(length(z) && sum(z)>0) sum(z)^2/sum(z^2) else 0
+  for (v in vars) {
+    rule <- get_missing_rule(df[[v]],cfg$preprocessing,variable_name=v)
+    masks <- missing_masks_from_rule(df[[v]],rule)
+    x <- prepare_balance_variable(df[[v]],rule,cfg$preprocessing)
+    miss <- masks$general; skip <- masks$skip & !miss
+    observed <- !miss & !skip & !is.na(x)
+    if (is.numeric(x)) observed <- observed & is.finite(x)
+    coverage[[length(coverage)+1L]] <- data.frame(variable=v,type=if(is.numeric(x)) "numeric" else "categorical",
+      protected=v %in% resolve_protected_W(cfg),n_total=nrow(df),n_observed=sum(observed),
+      n_general_missing=sum(miss),n_skip=sum(skip),n_other_unobserved=sum(!observed & !miss & !skip))
+    for (g in names(groups)) {
+      ii <- groups[[g]]; jj <- ii[observed[ii]]; ww <- w[ii]; wj <- w[jj]
+      common <- data.frame(variable=v,group=g,n_total=length(ii),weight_total=sum(ww),
+        n_observed=length(jj),weight_observed=sum(wj),observed_ess=ess(wj),
+        observed_psus=length(unique(cl[jj])),n_general_missing=sum(miss[ii]),
+        n_skip=sum(skip[ii]),n_other_unobserved=sum(!observed[ii] & !miss[ii] & !skip[ii]),
+        missing_pct=100*mean(!observed[ii]),weighted_missing_pct=100*sum(ww[!observed[ii]])/sum(ww),
+        weighted_general_missing_pct=100*sum(ww[miss[ii]])/sum(ww),
+        weighted_skip_pct=100*sum(ww[skip[ii]])/sum(ww),
+        weighted_other_unobserved_pct=100*sum(ww[!observed[ii] & !miss[ii] & !skip[ii]])/sum(ww))
+      if (is.numeric(x)) {
+        z <- x[jj]; q <- wq <- rep(NA_real_,length(probs)); mu <- sd0 <- wm <- ws <- NA_real_
+        if(length(z)) {
+          mu <- mean(z); sd0 <- if(length(z)>1L) stats::sd(z) else NA_real_
+          wm <- stats::weighted.mean(z,wj); ws <- sqrt(sum(wj*(z-wm)^2)/sum(wj))
+          q <- as.numeric(stats::quantile(z,probs,type=8,names=FALSE))
+          oo <- order(z); cdf <- cumsum(wj[oo])/sum(wj); cdf[length(cdf)] <- 1
+          wq <- vapply(probs,function(p) z[oo[which(cdf>=p)[1L]]],numeric(1))
+        }
+        qr <- as.data.frame(as.list(setNames(c(q,wq),c(qnames,paste0("weighted_",qnames)))))
+        numeric_rows[[length(numeric_rows)+1L]] <- cbind(common,mean=mu,sd=sd0,weighted_mean=wm,weighted_sd=ws,qr)
+      } else {
+        vals <- as.character(x); lev <- unique(as.character(x[observed])); lev <- sort(lev)
+        labels <- c(lev,"General missing","Structural skip","Other unobserved")
+        types <- c(rep("observed",length(lev)),"general_missing","skip","other_unobserved")
+        for (j in seq_along(labels)) {
+          take <- switch(types[j],observed=observed[ii] & vals[ii]==labels[j],
+                         general_missing=miss[ii],skip=skip[ii],other_unobserved=!observed[ii] & !miss[ii] & !skip[ii])
+          take[is.na(take)] <- FALSE
+          count <- sum(take); mass <- sum(ww[take]); kk <- ii[take]
+          category_rows[[length(category_rows)+1L]] <- cbind(common,level=labels[j],level_type=types[j],
+            n_level=count,weight_level=mass,pct_all=100*count/length(ii),weighted_pct_all=100*mass/sum(ww),
+            pct_observed=if(types[j]=="observed" && length(jj)) 100*count/length(jj) else NA_real_,
+            weighted_pct_observed=if(types[j]=="observed" && sum(wj)>0) 100*mass/sum(wj) else NA_real_,
+            level_ess=ess(ww[take]),level_psus=length(unique(cl[kk])))
+        }
+      }
+    }
+  }
+  bind <- function(z) if(length(z)) do.call(rbind,z) else data.frame(variable=character(0))
+  list(coverage=bind(coverage),numeric=bind(numeric_rows),categorical=bind(category_rows))
+}
+
+make_balance_table_for_vars <- function(df, cfg, vars, group, weights, label, sd_denominator = "pooled") {
+  old_sd <- options(addhealth.balance_sd_denominator = sd_denominator)   
+  on.exit(options(old_sd), add = TRUE)
   vars <- unique(intersect(as.character(vars), names(df)))
   if (!length(vars)) return(data.frame())
   group <- as.integer(group)
@@ -523,17 +726,40 @@ make_balance_table_for_vars <- function(df, cfg, vars, group, weights, label) {
 }
 
 build_wave2_completion_diagnostic <- function(df_with_wave2, complete_cesd, cfg) {
+  if (length(complete_cesd) != nrow(df_with_wave2) ||
+      anyNA(complete_cesd) || any(!complete_cesd %in% c(0L, 1L)))
+    stop("Wave-II completion indicator is invalid.", call. = FALSE)
+  # keep the Wave I weight here. Under GSWGT2 the Wave II
+  # nonrespondents have no weight and would silently drop out of the comparison.
+  analysis_weight_var <- cfg$analysis$weight_var
+  cfg$analysis$weight_var <- cfg$analysis$attrition_weight_var %||% "GSWGT1"
+  df_with_wave2$MHSum_W1 <- score_wave1_cesd(df_with_wave2)
+  cfg$preprocessing$global_missing_dictionary[["MHSum_W1"]] <-
+    make_native_only_missing_rule(df_with_wave2$MHSum_W1,"MHSum_W1")
+  if (isTRUE(cfg$analysis$restrict_wave1_depressed)) {
+    keep <- is.finite(df_with_wave2$MHSum_W1) &
+      df_with_wave2$MHSum_W1 >= (cfg$analysis$wave1_depression_cutpoint %||% 19)
+    df_with_wave2 <- df_with_wave2[keep,,drop=FALSE]
+    complete_cesd <- complete_cesd[keep]
+  }
   w <- suppressWarnings(as.numeric(df_with_wave2[[cfg$analysis$weight_var]]))
   ok_w <- is.finite(w) & w > 0
   complete_cesd <- as.integer(complete_cesd)
   if (length(complete_cesd) != nrow(df_with_wave2) ||
       anyNA(complete_cesd) || any(!complete_cesd %in% c(0L, 1L)))
     stop("Wave-II completion indicator is invalid.", call. = FALSE)
+  vars_bal <- union(intersect(get_mandatory_W(cfg), names(df_with_wave2)),
+                    intersect(paste0("H1FS", 1:19), names(df_with_wave2)))
+  # the copy of the Wave II weight is missing exactly where there is no
+  # Wave II weight, so it would "predict" Wave II completion by construction.
+  vars_bal <- setdiff(vars_bal, "SurveyWeight_cov")
   balance <- make_balance_table_for_vars(
-    df_with_wave2, cfg, get_mandatory_W(cfg), complete_cesd, w,
+    df_with_wave2, cfg, vars_bal,
+    complete_cesd, w,
     "Wave II Feelings Scale completers vs noncompleters")
   summary <- data.frame(
     n_total = nrow(df_with_wave2),
+    scope = if (isTRUE(cfg$analysis$restrict_wave1_depressed)) "baseline_screen_positive_before_Wave_II_completion" else "Wave_I_cohort_before_Wave_II_completion",
     n_complete = sum(complete_cesd == 1L),
     n_incomplete = sum(complete_cesd == 0L),
     weighted_completion_rate = if (any(ok_w))
@@ -541,9 +767,34 @@ build_wave2_completion_diagnostic <- function(df_with_wave2, complete_cesd, cfg)
     weighted_ess_total = kish_eff_n(w[ok_w]),
     weighted_ess_complete = kish_eff_n(w[ok_w & complete_cesd == 1L]),
     weighted_ess_incomplete = kish_eff_n(w[ok_w & complete_cesd == 0L]),
+    weight_variable = cfg$analysis$weight_var,
     stringsAsFactors = FALSE)
-  list(balance = balance, summary = summary)
+  # does the analysis weight recover the Wave I population? Respondents
+  # with a complete Wave II CES-D weighted by the analysis weight (group 1) against every
+  # Wave I record weighted by the Wave I weight (group 0), on the same variables. Computed
+  # only when the two weights differ (GSWGT2 runs).
+  population_check <- NULL
+  if (!identical(analysis_weight_var, cfg$analysis$weight_var) &&
+      analysis_weight_var %in% names(df_with_wave2)) {
+    wa <- suppressWarnings(as.numeric(df_with_wave2[[analysis_weight_var]]))
+    in_a <- complete_cesd == 1L & is.finite(wa) & wa > 0
+    if (sum(in_a) >= 10L && sum(ok_w) >= 10L) {
+      stacked <- rbind(df_with_wave2[in_a, , drop = FALSE], df_with_wave2[ok_w, , drop = FALSE])
+      population_check <- make_balance_table_for_vars(
+        stacked, cfg, vars_bal, c(rep(1L, sum(in_a)), rep(0L, sum(ok_w))), c(wa[in_a], w[ok_w]),
+        sprintf("Complete Wave II CES-D weighted by %s vs Wave I cohort weighted by %s",
+                analysis_weight_var, cfg$analysis$weight_var))
+      if (nrow(population_check)) {
+        population_check$n_analysis_weighted <- sum(in_a)
+        population_check$n_wave1_cohort <- sum(ok_w)
+      }
+    }
+  }
+  list(balance = balance, summary = summary, population_check = population_check)
 }
+
+# -------------------------------------------------------------------------
+
 
 parse_named_metric_string <- function(s, fold, nuisance, value_name) {
   if (is.na(s) || !nzchar(s)) {
@@ -562,6 +813,33 @@ parse_named_metric_string <- function(s, fold, nuisance, value_name) {
   out
 }
 
+report_zero_weight_learners <- function(sl_log, cfg, min_seconds = 60) {
+  toggle <- list(SL.ranger.fixed = "use_ranger", SL.xgboost.fixed = "use_xgboost",
+                 SL.glmnet.fixed = "use_glmnet", SL.gam.fixed = c("use_gam_forced_set", "use_gam"),
+                 SL.glm = c("use_glm_forced_set", "use_glm"), SL.twopart.glmnet = "use_twopart_glmnet",
+                 SL.twopart.xgboost = "use_twopart_xgboost")
+  for (nu in c("Q", "g", "pi")) {
+    cc <- paste0(nu, "_coef"); sc <- paste0(nu, "_learner_seconds")
+    if (!all(c(cc, sc) %in% names(sl_log))) next
+    w <- do.call(rbind, lapply(seq_len(nrow(sl_log)), function(i)
+      parse_named_metric_string(sl_log[[cc]][i], sl_log$fold[i], nu, "weight")))
+    s <- do.call(rbind, lapply(seq_len(nrow(sl_log)), function(i)
+      parse_named_metric_string(sl_log[[sc]][i], sl_log$fold[i], nu, "seconds")))
+    if (is.null(w) || !nrow(w) || is.null(s) || !nrow(s)) next
+    w$learner <- sub("_(All|screen\\..*)$", "", w$learner)   # learner-screener pair -> learner
+    for (lr in setdiff(unique(s$learner), "SL.mean")) {
+      wf <- tapply(w$weight[w$learner == lr], w$fold[w$learner == lr], sum)
+      secs <- sum(s$seconds[s$learner == lr], na.rm = TRUE)
+      if (!length(wf) || any(!is.finite(wf)) || max(wf) >= 0.001 || secs < min_seconds) next
+      sw <- if (lr %in% names(toggle))
+        paste(sprintf("cfg$learners$%s$%s = FALSE", nu, toggle[[lr]]), collapse = " or ") else "no single switch"
+      msg(sprintf("  [library check] %s: %s had zero weight in all %d folds where it was fitted and took %.0f s in total; to switch it off: %s.",
+                  nu, lr, length(wf), secs, sw), cfg = cfg)
+    }
+  }
+  invisible(NULL)
+}
+
 make_sl_weight_long <- function(sl_log) {
   if (is.null(sl_log) || nrow(sl_log) == 0L) return(data.frame())
   rows <- list()
@@ -569,6 +847,11 @@ make_sl_weight_long <- function(sl_log) {
     rows[[length(rows) + 1L]] <- parse_named_metric_string(sl_log$Q_coef[i], sl_log$fold[i], "Q", "weight")
     rows[[length(rows) + 1L]] <- parse_named_metric_string(sl_log$g_coef[i], sl_log$fold[i], "g", "weight")
     rows[[length(rows) + 1L]] <- parse_named_metric_string(sl_log$pi_coef[i], sl_log$fold[i], "pi", "weight")
+    for (nu in c("eligibility", "military_given_known", "cap_tail")) {
+      col <- paste0(nu, "_coef")
+      if (col %in% names(sl_log)) rows[[length(rows) + 1L]] <-
+        parse_named_metric_string(sl_log[[col]][i], sl_log$fold[i], nu, "weight")
+    }
   }
   out <- do.call(rbind, rows)
   out <- out[is.finite(out$weight), , drop = FALSE]
@@ -585,6 +868,11 @@ make_sl_risk_long <- function(sl_log) {
       sl_log$g_cv_risk[i], sl_log$fold[i], "g", "cv_risk")
     rows[[length(rows) + 1L]] <- parse_named_metric_string(
       sl_log$pi_cv_risk[i], sl_log$fold[i], "pi", "cv_risk")
+    for (nu in c("eligibility", "military_given_known", "cap_tail")) {
+      col <- paste0(nu, "_cv_risk")
+      if (col %in% names(sl_log)) rows[[length(rows) + 1L]] <-
+        parse_named_metric_string(sl_log[[col]][i], sl_log$fold[i], nu, "cv_risk")
+    }
   }
   out <- do.call(rbind, rows)
   out <- out[is.finite(out$cv_risk), , drop = FALSE]
@@ -594,15 +882,17 @@ make_sl_risk_long <- function(sl_log) {
 make_outer_validation_summary <- function(sl_log, tmle_fit) {
   if (is.null(sl_log) || !nrow(sl_log)) return(data.frame())
   metrics <- c("Q_outer_mse", "Q_outer_brier", "g_outer_brier", "g_outer_logloss",
-               "pi_outer_brier", "pi_outer_logloss")
+               "pi_outer_brier", "pi_outer_logloss", "g_uncalibrated_outer_brier",
+               "pi_uncalibrated_outer_brier", "g_uncalibrated_outer_logloss",
+               "pi_uncalibrated_outer_logloss")
   metrics <- intersect(metrics, names(sl_log))
   rows <- lapply(metrics, function(nm) {
     z <- suppressWarnings(as.numeric(sl_log[[nm]])); z <- z[is.finite(z)]
     data.frame(section = "outer_fold_ensemble_loss", nuisance = sub("_outer.*$", "", nm),
-      metric = nm, value = if (length(z)) mean(z) else NA_real_,
-      sd_across_folds = if (length(z) > 1L) stats::sd(z) else NA_real_,
-      min_across_folds = if (length(z)) min(z) else NA_real_,
-      max_across_folds = if (length(z)) max(z) else NA_real_, stringsAsFactors = FALSE)
+               metric = nm, value = if (length(z)) mean(z) else NA_real_,
+               sd_across_folds = if (length(z) > 1L) stats::sd(z) else NA_real_,
+               min_across_folds = if (length(z)) min(z) else NA_real_,
+               max_across_folds = if (length(z)) max(z) else NA_real_, stringsAsFactors = FALSE)
   })
   ac <- tmle_fit$att_components %||% list()
   binary_calibration <- function(y, p, w, label) {
@@ -621,9 +911,31 @@ make_outer_validation_summary <- function(sl_log, tmle_fit) {
     rows[[length(rows)+1L]] <- data.frame(section="overall_calibration", nuisance="g", metric="calibration_slope", value=cal["slope"], sd_across_folds=NA_real_, min_across_folds=NA_real_, max_across_folds=NA_real_)
   }
   if (length(ac$delta_Y) && length(ac$pi_AW_raw)) {
-    cal <- binary_calibration(ac$delta_Y, ac$pi_AW_raw, ac$weights, "pi")
+    ee <- (ac$eligibility %||% rep(1L,length(ac$A)))==1L
+    cal <- binary_calibration(ac$delta_Y[ee], ac$pi_AW_raw[ee], ac$weights[ee], "pi")
     rows[[length(rows)+1L]] <- data.frame(section="overall_calibration", nuisance="pi", metric="calibration_intercept", value=cal["intercept"], sd_across_folds=NA_real_, min_across_folds=NA_real_, max_across_folds=NA_real_)
     rows[[length(rows)+1L]] <- data.frame(section="overall_calibration", nuisance="pi", metric="calibration_slope", value=cal["slope"], sd_across_folds=NA_real_, min_across_folds=NA_real_, max_across_folds=NA_real_)
+  }
+  for (target in c("g", "pi")) {
+    yy <- if (target == "g") ac$A else ac$delta_Y
+    raw <- if (target == "g") ac$gn_uncalibrated else ac$pi_AW_uncalibrated
+    active <- if (target == "g") ac$gn_raw else ac$pi_AW_raw
+    if (length(yy) && length(raw) == length(yy) && length(active) == length(yy)) {
+      ww <- ac$weights
+      if (target=="pi") ww <- ww*(ac$eligibility %||% rep(1L,length(ww)))
+      ww <- ww/sum(ww)
+      for (stage in c("uncalibrated", "active_preclip")) {
+        pred <- if (stage == "uncalibrated") raw else active
+        rows[[length(rows)+1L]] <- data.frame(section="overall_weighted_prediction_loss",
+                                              nuisance=target, metric=paste0(stage,"_brier"), value=sum(ww * (yy-pred)^2),
+                                              sd_across_folds=NA_real_, min_across_folds=NA_real_, max_across_folds=NA_real_)
+        pc <- pmin(pmax(pred,1e-12),1-1e-12)
+        rows[[length(rows)+1L]] <- data.frame(section="overall_weighted_prediction_loss",
+          nuisance=target, metric=paste0(stage,"_logloss"),
+          value=-sum(ww*(yy*log(pc)+(1-yy)*log1p(-pc))),
+          sd_across_folds=NA_real_, min_across_folds=NA_real_, max_across_folds=NA_real_)
+      }
+    }
   }
   out <- do.call(rbind, rows)
   rownames(out) <- NULL
@@ -652,7 +964,11 @@ make_evalue_contour <- function(approx_rr, rr_grid = c(1.25, 1.5, 1.75, 2, 2.5, 
              stringsAsFactors = FALSE)
 }
 
-make_evalue_approx <- function(estimate, ci_lower, ci_upper, y, weights = NULL, baseline_mean = NULL) {
+# outcome_sd, when supplied, is the SD used to standardize a continuous
+# effect (the pooled, response-weighted SD of observed outcomes used by the additive-bias and
+# MNAR files); it is written as outcome_sd_used.
+make_evalue_approx <- function(estimate, ci_lower, ci_upper, y, weights = NULL, baseline_mean = NULL,
+                               outcome_sd = NULL) {
   if (is.null(weights)) weights <- rep(1, length(y))
   ok <- is.finite(y) & is.finite(weights) & weights > 0
   y <- as.numeric(y[ok]); weights <- as.numeric(weights[ok])
@@ -669,7 +985,7 @@ make_evalue_approx <- function(estimate, ci_lower, ci_upper, y, weights = NULL, 
                         ci_min_abs_bound_sd = NA_real_,
                         evalue_point = NA_real_, evalue_ci = NA_real_,
                         note = "Binary outcome; baseline risk degenerate.",
-                        stringsAsFactors = FALSE))
+                        outcome_sd_used = NA_real_, stringsAsFactors = FALSE))
     }
     rd_to_rr <- function(rd) {
       p1 <- min(max(p0 + rd, 1e-6), 1 - 1e-6)
@@ -691,14 +1007,15 @@ make_evalue_approx <- function(estimate, ci_lower, ci_upper, y, weights = NULL, 
                       ci_min_abs_bound_sd = NA_real_,
                       evalue_point = ev, evalue_ci = ev_ci,
                       note = "Binary outcome; E-value from approximate risk ratio (baseline risk = sample mean).",
-                      stringsAsFactors = FALSE))
+                      outcome_sd_used = NA_real_, stringsAsFactors = FALSE))
   }
-  sd_y <- sqrt(weighted_var_safe(y, weights))
+  sd_y <- if (!is.null(outcome_sd)) as.numeric(outcome_sd)[1L] else sqrt(weighted_var_safe(y, weights))
   if (length(y) < 10L || !is.finite(sd_y) || sd_y <= 0) {
     return(data.frame(effect_scale = "continuous_approx", std_effect = NA_real_,
                       approx_rr = NA_real_, ci_min_abs_bound_sd = NA_real_,
                       evalue_point = NA_real_, evalue_ci = NA_real_,
-                      note = "Outcome SD degenerate.", stringsAsFactors = FALSE))
+                      note = "Outcome SD degenerate.", outcome_sd_used = NA_real_,
+                      stringsAsFactors = FALSE))
   }
   d <- abs(estimate / sd_y)
   rr <- exp(0.91 * d)
@@ -717,7 +1034,7 @@ make_evalue_approx <- function(estimate, ci_lower, ci_upper, y, weights = NULL, 
              ci_min_abs_bound_sd = ci_min_abs_bound_sd,
              evalue_point = ev, evalue_ci = ev_ci,
              note = "Approximation for continuous outcomes; interpret as supplemental sensitivity only.",
-             stringsAsFactors = FALSE)
+             outcome_sd_used = sd_y, stringsAsFactors = FALSE)
 }
 
 derive_love_plot_exclusions <- function(tmle_fit, cfg) {
@@ -739,13 +1056,30 @@ derive_love_plot_exclusions <- function(tmle_fit, cfg) {
   }, logical(1))]
 }
 
-annotate_balance_for_love_plot <- function(tab, excluded_vars) {
-  if (is.null(tab)) return(tab)
-  factor_level_balance <- attr(tab, "factor_level_balance")
-  tab$love_plot_eligible <- !(tab$variable %in% excluded_vars)
+# rows whose post-weighting effective size is below
+# diagnostics$love_plot_min_ess (30) in either group (for a factor: in its plotted level) are
+# kept in the CSV but left out of the figure, with the reason recorded. adjusted_vars, when
+# given, flags variables that no nuisance model adjusted for.
+annotate_balance_for_love_plot <- function(tab, excluded_vars, min_ess = 30, adjusted_vars = NULL) {
+  if (is.null(tab) || !nrow(tab)) return(tab)
+  keep_attrs <- attributes(tab)[setdiff(names(attributes(tab)), c("names", "row.names", "class"))]
+  too_missing <- tab$variable %in% excluded_vars
+  sparse <- rep(FALSE, nrow(tab))
+  if (is.finite(min_ess) && min_ess > 0 &&
+      all(c("ess_observed_group1_post", "ess_observed_group0_post") %in% names(tab))) {
+    e1 <- tab$ess_observed_group1_post; e0 <- tab$ess_observed_group0_post
+    sparse <- !(is.finite(e1) & e1 >= min_ess & is.finite(e0) & e0 >= min_ess)
+  }
+  tab$love_plot_eligible <- !too_missing & !sparse
   tab$love_plot_exclusion_reason <- ifelse(
-    tab$love_plot_eligible, NA_character_, "too_missing_in_every_screening_fold")
-  attr(tab, "factor_level_balance") <- factor_level_balance
+    too_missing, "too_missing_in_every_screening_fold",
+    ifelse(sparse, sprintf("post-weighting effective size below %g in a group%s", min_ess,
+                           ifelse(rep_len(as.character(tab$type %||% NA_character_), nrow(tab)) %in% "factor",
+                                  " (plotted level)", "")),
+           NA_character_))
+  if (!is.null(adjusted_vars))
+    tab$adjusted_in_any_fold <- tolower(tab$variable) %in% tolower(adjusted_vars)
+  for (a in names(keep_attrs)) attr(tab, a) <- keep_attrs[[a]]
   tab
 }
 
@@ -775,12 +1109,265 @@ plot_love <- function(tab, path, title, n_top = 30L) {
 }
 
 
+att_means_table <- function(df, cfg, vars, A, w_pre, w_post, min_cell = 10L,
+                            sd_denominator = "group1") {
+  old_sd <- options(addhealth.balance_sd_denominator = sd_denominator)
+  on.exit(options(old_sd), add = TRUE)
+  A <- as.integer(A); min_cell <- as.integer(min_cell)
+  vars <- intersect(unique(as.character(vars)), names(df))
+  okw <- function(w, g) A == g & is.finite(w) & w > 0
+  wmean <- function(z, w, g) {
+    k <- okw(w, g) & is.finite(z)
+    if (sum(k) < 1L) NA_real_ else stats::weighted.mean(z[k], w[k])
+  }
+  n_arm <- function(mask) c(sum(mask & A == 1L, na.rm = TRUE), sum(mask & A == 0L, na.rm = TRUE))
+  one_row <- function(v, level, type, z, counts, sd_fixed, sd_pooled, suppressed, show_n = TRUE) {
+    m1 <- wmean(z, w_pre, 1L); m0a <- wmean(z, w_pre, 0L); m0b <- wmean(z, w_post, 0L)
+    div <- function(d, s) if (is.finite(s) && s > 0) d / s else NA_real_
+    out <- data.frame(variable = v, level = level, type = type,
+               n_exposed = as.integer(counts[1L]), n_comparison = as.integer(counts[2L]),
+               mean_exposed = m1, mean_comparison_before = m0a, mean_comparison_after = m0b,
+               diff_before = m1 - m0a, diff_after = m1 - m0b,
+               smd_before = div(m1 - m0a, sd_fixed), smd_after = div(m1 - m0b, sd_fixed),
+               smd_before_pooled_sd = div(m1 - m0a, sd_pooled), smd_after_pooled_sd = div(m1 - m0b, sd_pooled),
+               suppressed = isTRUE(suppressed),
+               smd_denominator_mode=sd_denominator,
+               pooled_sd_definition=if (type %in% c("numeric","binary")) "sqrt(mean of group-specific variances)" else "pooled prevalence Bernoulli SD",
+               stringsAsFactors = FALSE)
+    if (!isTRUE(show_n)) out[, c("n_exposed", "n_comparison")] <- NA_integer_
+    out
+  }
+  # Group SDs before weighting, as in balance_one_variable (numeric and 0/1 variables).
+  numeric_sds <- function(x, obs) {
+    gv <- function(g) { k <- okw(w_pre, g) & obs; weighted_var_safe(x[k], w_pre[k]) }
+    sd_pooled <- sqrt(mean(c(gv(1L), gv(0L)), na.rm = TRUE))
+    sd_fixed <- if (identical(balance_sd_mode(), "group1")) sqrt(gv(1L)) else sd_pooled
+    if (!is.finite(sd_fixed) || sd_fixed <= 0) sd_fixed <- sd_pooled
+    c(sd_fixed, sd_pooled)
+  }
+  # SDs of a level indicator from its prevalences before weighting, as in balance_factor_levels.
+  indicator_row <- function(v, level, type, z, counts, suppressed) {
+    p1 <- wmean(z, w_pre, 1L); p0 <- wmean(z, w_pre, 0L)
+    sd_of <- function(p) { s <- sqrt(p * (1 - p)); if (is.finite(s) && s > 0) s else NA_real_ }
+    sd_pooled <- sd_of(mean(c(p1, p0)))
+    sd_fixed <- if (identical(balance_sd_mode(), "group1")) sd_of(p1) else sd_pooled
+    if (is.na(sd_fixed)) sd_fixed <- sd_pooled
+    one_row(v, level, type, z, counts, sd_fixed, sd_pooled, suppressed)
+  }
+  failed <- character(0)
+  out <- lapply(vars, function(v) tryCatch({
+    rule <- get_missing_rule(df[[v]], cfg$preprocessing, variable_name = v)
+    x <- if (v %in% as.character(cfg$final_tmle$protected_W_summary %||% "MHSum_W1")) {
+      masks <- missing_masks_from_rule(df[[v]], rule)
+      z <- masks$numeric; z[masks$general | masks$skip] <- NA_real_; z
+    } else prepare_balance_variable(df[[v]], rule, cfg$preprocessing)
+    if (is.numeric(x)) {
+      obs <- is.finite(x); ux <- unique(x[obs])
+      n_obs <- n_arm(obs); n_mis <- n_arm(!obs)
+      mis_small <- any(n_mis > 0L) && any(n_mis < min_cell)
+      sds <- numeric_sds(x, obs); xv <- ifelse(obs, x, NA_real_)
+      rows <- if (length(ux) <= 2L && all(ux %in% c(0, 1))) {
+        ones <- n_arm(obs & x == 1); zeros <- n_arm(obs & x == 0)
+        list(one_row(v, NA_character_, "binary", xv, ones, sds[1L], sds[2L],
+                     suppressed = any(c(ones, zeros) < min_cell), show_n = !mis_small))
+      } else {
+        list(one_row(v, NA_character_, "numeric", xv, n_obs, sds[1L], sds[2L],
+                     suppressed = any(n_obs < min_cell), show_n = !mis_small))
+      }
+      if (any(n_mis > 0L))
+        rows <- c(rows, list(indicator_row(v, "Missing", "missing share", as.numeric(!obs), n_mis,
+                                           suppressed = mis_small)))
+      do.call(rbind, rows)
+    } else {
+      miss_lab <- cfg$preprocessing$factor_missing_label %||% "Missing"
+      xc <- as.character(x); xc[is.na(xc)] <- miss_lab
+      levs <- deterministic_factor_levels(xc, c(miss_lab, cfg$preprocessing$factor_skip_label %||% "Skip"))
+      levs <- levs[levs %in% xc]
+      cnt <- t(vapply(levs, function(lev) n_arm(xc == lev), integer(2)))
+      pool <- levs[cnt[, 1L] < min_cell | cnt[, 2L] < min_cell]
+      if (length(pool)) repeat {
+        pc <- colSums(cnt[levs %in% pool, , drop = FALSE]); rest <- setdiff(levs, pool)
+        if ((length(pool) > 1L && all(pc >= min_cell)) || !length(rest)) break
+        rc <- cnt[levs %in% rest, , drop = FALSE]
+        pool <- c(pool, rest[which.min(pmin(rc[, 1L], rc[, 2L]))])
+      }
+      rest <- setdiff(levs, pool)
+      rows <- lapply(rest, function(lev) indicator_row(v, lev, "factor level", as.numeric(xc == lev),
+                                                        cnt[levs == lev, ], suppressed = FALSE))
+      if (length(pool)) {
+        pc <- as.integer(colSums(cnt[levs %in% pool, , drop = FALSE]))
+        rows <- c(rows, list(indicator_row(v, paste0("Pooled small cells: ", paste(pool, collapse = " + ")),
+                                           "pooled levels", as.numeric(xc %in% pool), pc,
+                                           suppressed = !length(rest) || any(pc < min_cell))))
+      }
+      do.call(rbind, rows)
+    }
+  }, error = function(e) { failed <<- c(failed, v); NULL }))
+  out <- Filter(Negate(is.null), out)
+  if (!length(out)) { res <- data.frame(); attr(res, "failed_variables") <- failed; return(res) }
+  out <- do.call(rbind, out); rownames(out) <- NULL
+  blank <- c("n_exposed", "n_comparison", "mean_exposed", "mean_comparison_before", "mean_comparison_after",
+             "diff_before", "diff_after", "smd_before", "smd_after", "smd_before_pooled_sd", "smd_after_pooled_sd")
+  out[out$suppressed, blank] <- NA
+  attr(out, "failed_variables") <- failed
+  out
+}
+
+# one value per variable for a love plot, the largest |SMD| over its rows.
+att_means_love_data <- function(tab) {
+  if (is.null(tab) || !nrow(tab)) return(data.frame())
+  mx <- function(z) if (any(is.finite(z))) max(abs(z[is.finite(z)])) else NA_real_
+  vv <- unique(tab$variable)
+  data.frame(variable = vv,
+             abs_smd_pre = vapply(vv, function(v) mx(tab$smd_before[tab$variable == v]), numeric(1)),
+             abs_smd_post = vapply(vv, function(v) mx(tab$smd_after[tab$variable == v]), numeric(1)),
+             stringsAsFactors = FALSE, row.names = NULL)
+}
+
+propensity_overlap_bins <- function(g, A, w = NULL, width = 0.025, min_cell = 10L) {
+  g <- as.numeric(g); A <- as.integer(A)
+  w <- if (is.null(w)) rep(1, length(g)) else as.numeric(w)
+  ok <- is.finite(g) & A %in% 0:1 & is.finite(w) & w >= 0
+  g <- pmin(pmax(g[ok], 0), 1); A <- A[ok]; w <- w[ok]
+  if (!length(g) || !any(A == 1L) || !any(A == 0L) || sum(w[A == 1L]) <= 0 || sum(w[A == 0L]) <= 0)
+    return(data.frame())
+  K <- max(1L, as.integer(min(ceiling(1 / width), ceiling(max(g) / width)))); br <- pmin((0:K) * width, 1)
+  b <- pmin(pmax(ceiling(g / width), 1), K)
+  c1 <- tabulate(b[A == 1L], K); c0 <- tabulate(b[A == 0L], K)
+  fine <- function(i) { x <- sum(c1[i]); y <- sum(c0[i])
+    (x == 0L || x >= min_cell) && (y == 0L || y >= min_cell) && x + y > 0L }
+  grp <- list(); cur <- integer(0)
+  for (i in seq_len(K)) {
+    cur <- c(cur, i)
+    if (fine(cur)) { grp[[length(grp) + 1L]] <- cur; cur <- integer(0) }
+  }
+  if (length(cur)) { if (length(grp)) grp[[length(grp)]] <- c(grp[[length(grp)]], cur) else grp[[1L]] <- cur }
+  while (length(grp) > 1L && !fine(grp[[length(grp)]])) {
+    grp[[length(grp) - 1L]] <- c(grp[[length(grp) - 1L]], grp[[length(grp)]]); grp[[length(grp)]] <- NULL }
+  if (!fine(grp[[1L]])) return(data.frame())   # one bin that still holds a small cell: nothing can be shown
+  w1 <- sum(w[A == 1L]); w0 <- sum(w[A == 0L])
+  out <- do.call(rbind, lapply(grp, function(i) data.frame(
+    lower = br[min(i)], upper = br[max(i) + 1L], n_exposed = sum(c1[i]), n_comparison = sum(c0[i]),
+    share_exposed = sum(w[A == 1L & b %in% i]) / w1, share_comparison = sum(w[A == 0L & b %in% i]) / w0)))
+  out$height_exposed <- 100 * out$share_exposed * width / (out$upper - out$lower)
+  out$height_comparison <- 100 * out$share_comparison * width / (out$upper - out$lower)
+  out$bin_width <- width; out$min_cell <- as.integer(min_cell)
+  rownames(out) <- NULL
+  out
+}
+
+plot_propensity_overlap <- function(bins, path) {
+  if (is.null(bins) || !nrow(bins)) return(invisible(NULL))
+  hi <- max(1,max(bins$upper))
+  ymax <- max(c(bins$height_exposed,bins$height_comparison))*1.08
+  png(path, width = 1200, height = 900, res = 150); on.exit(dev.off(), add = TRUE)
+  par(mfrow = c(2, 1), mar = c(0.8, 4.6, 2.4, 1), oma = c(3.6, 0, 0, 0), las = 1, mgp = c(2.8, 0.7, 0))
+  panel <- function(h, col, title, labels) {
+    plot(NA, xlim = c(0, hi), ylim = c(0, ymax), xaxs = "i", yaxs = "i", axes = FALSE,
+         xlab = "", ylab = "Share per standard bin (%)")
+    abline(h = pretty(c(0, ymax)), col = "grey90")
+    rect(bins$lower, 0, bins$upper, h, col = col, border = "white")
+    axis(2); axis(1, at = pretty(c(0, hi)), labels = labels)
+    mtext(title, side = 3, adj = 0, line = 0.6, font = 2)
+  }
+  panel(bins$height_exposed, "#2a78d6", sprintf("Exposed (n = %s)", format(sum(bins$n_exposed), big.mark = ",")), FALSE)
+  panel(bins$height_comparison, "#eb6834",
+        sprintf("Comparison, before weighting (n = %s)", format(sum(bins$n_comparison), big.mark = ",")), TRUE)
+  mtext("Estimated probability of exposure (cross-fitted propensity score)", side = 1, outer = TRUE, line = 2.2)
+  invisible(path)
+}
+
+# love plot whose height grows with the number of variables (plot_love is
+# fixed at 30). Variables are ordered by their |SMD| before weighting.
+plot_love_all <- function(love, path, title) {
+  love <- love[is.finite(love$abs_smd_pre) | is.finite(love$abs_smd_post), , drop = FALSE]
+  if (!nrow(love)) return(invisible(NULL))
+  love <- love[order(ifelse(is.finite(love$abs_smd_pre), love$abs_smd_pre, -Inf)), , drop = FALSE]
+  n <- nrow(love); x_max <- max(c(love$abs_smd_pre, love$abs_smd_post, 0.1), na.rm = TRUE)
+  png(path, width = 1100, height = max(700, 260 + 28 * n), res = 150)
+  on.exit(dev.off(), add = TRUE)
+  par(mar = c(4, 11, 3, 1))
+  y <- seq_len(n)
+  plot(love$abs_smd_pre, y, pch = 1, xlim = c(0, x_max), yaxt = "n",
+       xlab = "Absolute standardized mean difference", ylab = "", main = title, cex.main = 0.9)
+  points(love$abs_smd_post, y, pch = 19)
+  axis(2, at = y, labels = love$variable, las = 2, cex.axis = 0.6)
+  abline(v = 0.1, lty = 2)
+  legend("bottomright", legend = c("Before weighting", "After ATT weighting"), pch = c(1, 19), bty = "n", cex = 0.8)
+  invisible(path)
+}
+
+# writes the two tables and the two plots. Called from the diagnostics
+# stage, where an error is logged and skipped: these are descriptive outputs.
+write_att_means_outputs <- function(main_df, cfg, tmle_fit, A, w, att_w, out_dir) {
+  dg <- cfg$diagnostics
+  min_cell <- as.integer(dg[["att_means_min_cell"]] %||% 10L)
+  sdm <- dg[["balance_sd_denominator"]] %||% "group1"
+  note_failed <- function(tab, what) {   
+    f <- attr(tab, "failed_variables")
+    if (length(f)) msg(sprintf("  [diag] %s: %d variable(s) could not be tabulated and are left out: %s.",
+                               what, length(f), paste(utils::head(f, 20L), collapse = ", ")), cfg = cfg)
+  }
+  forced <- intersect(get_mandatory_W(cfg), names(main_df))
+  if (isTRUE(dg[["att_forced_set_means"]] %||% TRUE) && length(forced)) {
+    tab <- att_means_table(main_df, cfg, forced, A, w, att_w, min_cell, sdm)
+    note_failed(tab, "Forced-set means")
+    if (nrow(tab)) {
+      if (isTRUE(dg$save_csvs))
+        write_diag_csv(tab, cfg, out_dir, dg[["att_forced_set_means_csv"]] %||% "att_forced_set_means.csv")
+      if (isTRUE(dg$save_plots))
+        plot_love_all(att_means_love_data(tab), build_unique_diag_path(cfg, out_dir, "love_plot_forced_set.png"),
+                      "Forced set: balance before and after ATT weighting")
+      msg(sprintf(
+        "  [diag] Forced-set means by arm written (%d variables, %d rows; %d pooled rows, %d blank for small cells).",
+        length(unique(tab$variable)), nrow(tab), sum(tab$type == "pooled levels"), sum(tab$suppressed)), cfg = cfg)
+    }
+  }
+  if (isTRUE(dg[["att_selected_top_imbalance"]] %||% TRUE)) {
+    kept <- tmle_fit$kept_by_fold
+    if (is.null(kept) || !length(unlist(kept))) kept <- tmle_fit$selected_by_fold
+    added <- setdiff(intersect(unique(unlist(kept, use.names = FALSE)), names(main_df)), get_mandatory_W(cfg))
+    if (length(added)) {
+      tab <- att_means_table(main_df, cfg, added, A, w, att_w, min_cell, sdm)
+      note_failed(tab, "Screen-selected variables")
+      love <- att_means_love_data(tab)
+      post <- love[is.finite(love$abs_smd_post),,drop=FALSE]
+      post <- post[order(-post$abs_smd_post),,drop=FALSE]
+      post <- head(post,as.integer(dg[["att_selected_top_n"]] %||% 50L))
+      post_tab <- tab[tab$variable %in% post$variable,,drop=FALSE]
+      if (nrow(post_tab)) {
+        post_tab$rank_by_abs_smd_after <- match(post_tab$variable,post$variable)
+        post_tab <- post_tab[order(post_tab$rank_by_abs_smd_after),,drop=FALSE]
+        if (isTRUE(dg$save_csvs)) write_diag_csv(post_tab,cfg,out_dir,"att_selected_top_residual_imbalance.csv")
+      }
+      love <- love[is.finite(love$abs_smd_pre), , drop = FALSE]
+      love <- love[order(-love$abs_smd_pre), , drop = FALSE]
+      love <- love[seq_len(min(as.integer(dg[["att_selected_top_n"]] %||% 50L), nrow(love))), , drop = FALSE]
+      tab <- tab[tab$variable %in% love$variable, , drop = FALSE]
+      if (nrow(tab)) {
+        tab$rank_by_abs_smd_before <- match(tab$variable, love$variable)
+        tab$n_folds_in_final_design <- vapply(tab$variable, function(v)
+          sum(vapply(kept, function(k) v %in% k, logical(1))), integer(1))
+        tab <- tab[order(tab$rank_by_abs_smd_before), , drop = FALSE]
+        if (isTRUE(dg$save_csvs))
+          write_diag_csv(tab, cfg, out_dir, dg[["att_selected_top_imbalance_csv"]] %||% "att_selected_top_imbalance.csv")
+        if (isTRUE(dg$save_plots))
+          plot_love_all(love, build_unique_diag_path(cfg, out_dir, "love_plot_selected_top.png"),
+                        sprintf("Screen-selected variables: the %d largest |SMD| before weighting", nrow(love)))
+        msg(sprintf("  [diag] Most imbalanced screen-selected variables written (%d of %d added beyond the forced set).",
+                    nrow(love), length(added)), cfg = cfg)
+      }
+    }
+  }
+  invisible(TRUE)
+}
+
 # Targeted audit of the conservative exact-code missingness classifier. This does
 # not alter any values. It audits only protected variables, variables selected
 # in at least one final fold, and the leading screened variables that actually
 # matter for the fitted pipeline.
 build_targeted_missing_code_audit <- function(main_df, cfg, tmle_fit = NULL) {
-  protected <- cfg$final_tmle$protected_W %||% character(0)
+  protected <- resolve_protected_W(cfg)
   selected <- if (!is.null(tmle_fit) && !is.null(tmle_fit$selected_by_fold))
     unique(unlist(tmle_fit$selected_by_fold, use.names = FALSE)) else character(0)
   leading <- character(0)
@@ -869,7 +1456,7 @@ build_earnings_tail_cap_audit <- function(main_df, cfg, tmle_fit, A, w) {
     out[[length(out)+1L]] <- add("cap_by_arm", "n_observed", paste0("A=",a), sum(ii))
     out[[length(out)+1L]] <- add("cap_by_arm", "n_capped", paste0("A=",a), sum(capped & A == a))
     out[[length(out)+1L]] <- add("cap_by_arm", "survey_weight_fraction_capped", paste0("A=",a),
-      sum(ww[capped & A == a], na.rm=TRUE) / sum(ww[ii], na.rm=TRUE))
+                                 sum(ww[capped & A == a], na.rm=TRUE) / sum(ww[ii], na.rm=TRUE))
     raw_total <- sum(ww[ii] * y[ii], na.rm = TRUE)
     ord <- which(ii)[order(y[ii], decreasing = TRUE)]
     for (spec in list(c("top_1_percent", max(1L, ceiling(.01*length(ord)))),
@@ -877,7 +1464,7 @@ build_earnings_tail_cap_audit <- function(main_df, cfg, tmle_fit, A, w) {
                       c("top_11", min(11L, length(ord))))) {
       k <- as.integer(spec[[2]]); jj <- utils::head(ord, k)
       out[[length(out)+1L]] <- add("tail_contribution", "fraction_of_weighted_raw_earnings", paste0("A=",a,"_",spec[[1]]),
-        if (is.finite(raw_total) && raw_total != 0) sum(ww[jj]*y[jj], na.rm=TRUE)/raw_total else NA_real_)
+                                   if (is.finite(raw_total) && raw_total != 0) sum(ww[jj]*y[jj], na.rm=TRUE)/raw_total else NA_real_)
     }
   }
   for (ss in sort(unique(src))) {
@@ -894,7 +1481,11 @@ build_earnings_tail_cap_audit <- function(main_df, cfg, tmle_fit, A, w) {
 # Dedicated survey-weighted ATT balance table for the 19 fixed Wave I
 # Feelings Scale items. It is intentionally not limited by max_balance_variables.
 build_protected_h1fs_balance <- function(main_df, cfg, A, survey_w, att_post_w) {
-  vars <- cfg$final_tmle$protected_W %||% character(0)
+  # Diagnostic variable set is deliberately independent of protected_W so this
+  # table stays comparable across protected_W_mode settings.
+  required_vars <- c(paste0("H1FS", 1:19), "MHSum_W1")
+  assert_required_columns(main_df, required_vars, "baseline-depression balance audit")
+  vars <- intersect(unique(c(required_vars, as.character(cfg$analysis$h1fs_balance_vars))), names(main_df))
   vars <- vars[vars %in% names(main_df)]
   rows <- lapply(vars, function(v) tryCatch({
     # Use the same frozen complete-Wave-I semantic rule as screening and final
@@ -918,7 +1509,7 @@ build_protected_h1fs_balance <- function(main_df, cfg, A, survey_w, att_post_w) 
   rows <- rows[!vapply(rows, is.null, logical(1))]
   if (!length(rows)) return(data.frame())
   out <- do.call(rbind, rows)
-  out$comparison <- "A=1_vs_A=0_ATT_protected_H1FS"
+  out$comparison <- "A=1_vs_A=0_ATT_all_baseline_items_and_total"
   out$abs_smd_pre <- abs(out$smd_pre); out$abs_smd_post <- abs(out$smd_post)
   out$abs_missing_smd_post <- abs(out$missing_smd_post)
   out$exceeds_0_10 <- (is.finite(out$abs_smd_post) & out$abs_smd_post > 0.10) |
@@ -948,7 +1539,7 @@ estimate_joint_att_under_clips <- function(tmle_fit, cfg, g_lower, g_upper,
   p_treat_w <- den_att / length(weights)
   if (!is.finite(den_att) || den_att <= 0 || !is.finite(p_treat_w) || p_treat_w <= 0)
     stop("Clip sensitivity ATT denominator is invalid.", call. = FALSE)
-
+  
   clip <- function(p, lo, hi) pmin(pmax(as.numeric(p), lo), hi)
   g <- clip(tmle_fit$gn_raw, g_lower, g_upper)
   pi_AW <- clip(tmle_fit$pi_AW_raw, pi_lower, pi_upper)
@@ -956,50 +1547,18 @@ estimate_joint_att_under_clips <- function(tmle_fit, cfg, g_lower, g_upper,
   pi_0W <- clip(tmle_fit$pi_0W_raw, pi_lower, pi_upper)
   if (any(!is.finite(c(g, pi_AW, pi_1W, pi_0W))))
     stop("Clip sensitivity encountered non-finite held-out nuisance predictions.", call. = FALSE)
-
-  Q1 <- as.numeric(tmle_fit$Qbar1W)
-  Q0 <- as.numeric(tmle_fit$Qbar0W)
-  QAW <- as.numeric(tmle_fit$QbarAW)
-  obs <- which(delta == 1L)
-  Y_star <- rep(NA_real_, length(Y_bounded))
-  Y_star[obs] <- (Y_bounded[obs] - tmle_fit$y_lower) / tmle_fit$y_range
-
-  t1 <- solve_target_score(
-    offset = stats::qlogis(QAW[obs]), H = A[obs] / pi_AW[obs],
-    Y = Y_star[obs], w = weights[obs],
-    score_tol = cfg$final_tmle$target_score_tol %||% 1e-10,
-    max_expand = cfg$final_tmle$target_root_max_expand %||% 60L,
-    label = paste0("ATT clip sweep mu1: ", label))
-  t0 <- solve_target_score(
-    offset = stats::qlogis(QAW[obs]),
-    H = (1 - A[obs]) * (g[obs] / (1 - g[obs])) / pi_AW[obs],
-    Y = Y_star[obs], w = weights[obs],
-    score_tol = cfg$final_tmle$target_score_tol %||% 1e-10,
-    max_expand = cfg$final_tmle$target_root_max_expand %||% 60L,
-    label = paste0("ATT clip sweep mu0: ", label))
-
-  Q1s <- stats::plogis(stats::qlogis(Q1) + t1$epsilon / pi_1W)
-  Q0s <- stats::plogis(stats::qlogis(Q0) + t0$epsilon * (g / (1 - g)) / pi_0W)
-  Q1o <- Q1s * tmle_fit$y_range + tmle_fit$y_lower
-  Q0o <- Q0s * tmle_fit$y_range + tmle_fit$y_lower
-  QAo <- ifelse(A == 1L, Q1o, Q0o)
-  mu1 <- sum(w_norm * A * Q1o) / den_att
-  mu0 <- sum(w_norm * A * Q0o) / den_att
-  att <- mu1 - mu0
-  D1 <- (1 / p_treat_w) *
-    (A * (Q1o - mu1) + A * delta / pi_AW *
-       ifelse(delta == 1L, Y_bounded - Q1o, 0))
-  D0 <- (1 / p_treat_w) *
-    (A * (Q0o - mu0) + (1 - A) * (g / (1 - g)) * delta / pi_AW *
-       ifelse(delta == 1L, Y_bounded - Q0o, 0))
-  D <- D1 - D0
+  
+  target <- retarget_stored_composite(tmle_fit,cfg,g_lower,g_upper,pi_lower,pi_upper)
+  mu1 <- target$mu1; mu0 <- target$mu0; att <- target$estimate
+  D1 <- target$D1; D0 <- target$D0; D <- target$D
+  t1 <- list(normalized_score=target$score1); t0 <- list(normalized_score=target$score0)
   inf <- cluster_inference_from_eif(
     D, weights, cluster, att, strata = strata,
     design_frame = tmle_fit$survey_design_frame,
     domain_ids = tmle_fit$respondent_ids,
     id_var = cfg$analysis$id_var, cluster_var = cfg$analysis$cluster_var,
     strata_var = cfg$analysis$strata_var, weight_var = cfg$analysis$weight_var)
-
+  
   report_ratio <- compensation_ratio_translation_enabled(cfg)
   pct_prev <- pct_prev_se <- pct_prev_lo <- pct_prev_hi <- pct_prev_p <- NA_real_
   if (report_ratio) {
@@ -1016,11 +1575,14 @@ estimate_joint_att_under_clips <- function(tmle_fit, cfg, g_lower, g_upper,
     pct_prev_se <- inf_pct$se; pct_prev_lo <- inf_pct$ci[1L]
     pct_prev_hi <- inf_pct$ci[2L]; pct_prev_p <- inf_pct$p
   }
-
+  
   controls <- A == 0L
   ctrl_odds <- g[controls] / (1 - g[controls])
   ctrl_survey_odds <- weights[controls] * ctrl_odds
-  ctrl_ipcw <- ctrl_survey_odds / pi_0W[controls]
+  # Actual residual weights: only observed controls contribute.
+  observed_controls <- controls & delta == 1L & (tmle_fit$eligibility %||% rep(1L,length(A))) == 1L
+  ctrl_ipcw <- weights[observed_controls] *
+    (g[observed_controls] / (1 - g[observed_controls])) / pi_AW[observed_controls]
   data.frame(
     scenario = label,
     compensation_transform = if (identical(cfg$outcome$family, "Compensation"))
@@ -1047,14 +1609,564 @@ estimate_joint_att_under_clips <- function(tmle_fit, cfg, g_lower, g_upper,
     att_control_odds_p99 = if (length(ctrl_odds)) as.numeric(stats::quantile(ctrl_odds, 0.99, names = FALSE, type = 8)) else NA_real_,
     att_control_odds_max = if (length(ctrl_odds)) max(ctrl_odds) else NA_real_,
     att_control_survey_weight_ess = kish_eff_n(ctrl_survey_odds),
+    att_control_ipcw_n_observed = sum(observed_controls),
+    att_residual_weight_scope = "eligible_observed_outcome_residual_only;eligibility_residual_uses_all_rows",
     att_control_ipcw_weight_ess = kish_eff_n(ctrl_ipcw),
     att_control_ipcw_weight_p99 = if (length(ctrl_ipcw)) as.numeric(stats::quantile(ctrl_ipcw, 0.99, names = FALSE, type = 8)) else NA_real_,
     att_control_ipcw_weight_max = if (length(ctrl_ipcw)) max(ctrl_ipcw) else NA_real_,
     stringsAsFactors = FALSE)
 }
 
-build_att_mnar_pattern_mixture <- function(tmle_fit, cfg) {
+# ATTs within prespecified subgroups from one screening and
+# CV-TMLE fit. target_composite_means() already accepts a domain: it targets the
+# ATT among the treated within the domain and returns that parameter's influence
+# function, zero outside the domain, so the full-design survey-domain variance of
+# cluster_inference_from_eif() applies unchanged. The first row (all) re-targets the
+# whole analytic sample and must reproduce the headline ATT.
+build_att_subgroup_effects <- function(tmle_fit, cfg, main_df) {
+  sg <- cfg$diagnostics$att_subgroups
+  if (!isTRUE(sg$enabled %||% FALSE) || !length(sg$specs)) return(data.frame())
+  if (is.null(tmle_fit) || is.null(tmle_fit$att_components)) return(data.frame())
+  cap <- tmle_fit$cap_inference$D
+  if (!is.null(cap) && any(cap != 0))
+    stop("Subgroup ATTs are not available with an estimated outcome cap: the cap's ",
+         "influence term is not restricted to the subgroup.", call. = FALSE)
+  cfg <- adopt_fit_g_bound(cfg, tmle_fit)
   ac <- tmle_fit$att_components
+  ids <- as.character(tmle_fit$respondent_ids)
+  idx <- match(ids, as.character(main_df[[cfg$analysis$id_var]]))
+  if (anyNA(idx))
+    stop("Subgroup ATTs: some analytic respondents are absent from the analysis data.", call. = FALSE)
+  A <- as.integer(ac$A); w <- as.numeric(ac$weights)
+  strata <- if (!is.null(ac$strata)) as.character(ac$strata) else NULL
+  gl <- cfg$final_tmle$g_lower; gu <- cfg$final_tmle$g_upper
+  pl <- cfg$final_tmle$pi_lower; pu <- cfg$final_tmle$pi_upper
+  g <- pmin(pmax(as.numeric(tmle_fit$gn_raw), gl), gu)
+  min_t <- as.integer(sg$min_treated %||% 30L)
+  # a subgroup ATT re-targets nuisance models fitted on the whole
+  # sample, so it is valid only if every outer fold's models conditioned on the subgroup
+  # variable. Count the folds whose final design (or forced set) contains it; names are
+  # matched without regard to case, as the forced set is.
+  kept <- tmle_fit$kept_by_fold
+  if (is.null(kept) || !length(unlist(kept))) kept <- tmle_fit$selected_by_fold
+  forced_keys <- tolower(get_mandatory_W(cfg))
+  n_folds <- length(kept)
+  folds_with <- function(v) sum(vapply(kept, function(k) tolower(v) %in% c(tolower(k), forced_keys), logical(1)))
+  find_col <- function(v) { hit <- names(main_df)[tolower(names(main_df)) == tolower(v)]; if (length(hit)) hit[1L] else NA_character_ }
+  infer <- function(D, est) cluster_inference_from_eif(
+    D, w, as.character(ac$cluster), est, strata = strata,
+    design_frame = tmle_fit$survey_design_frame, domain_ids = ids,
+    id_var = cfg$analysis$id_var, cluster_var = cfg$analysis$cluster_var,
+    strata_var = cfg$analysis$strata_var, weight_var = cfg$analysis$weight_var)
+  retarget <- function(d) retarget_stored_composite(tmle_fit, cfg, gl, gu, pl, pu,
+                                                    estimand = "att", domain = d)
+  blank <- data.frame(
+    subgroup_variable = NA_character_, raw_variable = NA_character_, subgroup = NA_character_,
+    n = NA_integer_, n_treated = NA_integer_, weighted_share_treated = NA_real_,
+    att_estimate = NA_real_, att_se = NA_real_, att_ci_lower = NA_real_, att_ci_upper = NA_real_,
+    att_p = NA_real_, inference_df = NA_real_, effective_clusters = NA_real_,
+    mu1 = NA_real_, mu0 = NA_real_,
+    att_onestep = NA_real_, control_odds_max = NA_real_, control_survey_odds_ess = NA_real_,
+    n_folds_with_variable = NA_integer_,
+    note = NA_character_, stringsAsFactors = FALSE)
+  make_row <- function(name, variable, label, d = NULL, tg = NULL, est = NULL, D = NULL, note = NA_character_) {
+    r <- blank
+    r$subgroup_variable <- name; r$raw_variable <- variable; r$subgroup <- label; r$note <- note
+    if (!is.null(d)) {
+      r$n <- sum(d); r$n_treated <- sum(d & A == 1L)
+      # counts under 10 are not published.
+      if (r$n < 10L || r$n_treated < 10L || r$n - r$n_treated < 10L) { r$n <- NA_integer_; r$n_treated <- NA_integer_ }
+      r$weighted_share_treated <- sum(w[d & A == 1L]) / sum(w[d])
+    }
+    if (!is.null(tg)) { est <- tg$estimate; D <- tg$D
+      r$mu1 <- tg$mu1; r$mu0 <- tg$mu0; r$att_onestep <- tg$onestep
+      ctrl <- d & A == 0L
+      odds <- g[ctrl] / (1 - g[ctrl])
+      r$control_odds_max <- if (length(odds)) min(max(odds), as.numeric(cfg$diagnostics$overlap_bands$top_code_odds %||% 50)) else NA_real_   
+      r$control_survey_odds_ess <- kish_eff_n(w[ctrl] * odds)
+    }
+    if (!is.null(D)) {
+      inf <- infer(D, est)
+      r$att_estimate <- est; r$att_se <- inf$se; r$att_ci_lower <- inf$ci[1L]
+      r$att_ci_upper <- inf$ci[2L]; r$att_p <- inf$p; r$inference_df <- inf$df %||% NA_real_
+      r$effective_clusters <- inf$Gstar %||% NA_real_
+    }
+    r
+  }
+  d_all <- rep(TRUE, length(A))
+  t_all <- retarget(d_all)
+  # check, not only state, that the whole-sample row is the headline.
+  headline <- suppressWarnings(as.numeric(tmle_fit$result$estimate[1L]))
+  all_note <- if (length(headline) && is.finite(headline) &&
+                  abs(t_all$estimate - headline) > 1e-8 * max(1, abs(headline)))
+    sprintf("WARNING: differs from the headline ATT (%.6g); do not use the subgroup rows", headline) else
+    "whole analytic sample; equals the headline ATT"
+  rows <- list(make_row("all", NA_character_, "all", d_all, t_all, note = all_note))
+  for (spec in sg$specs) {
+    col <- find_col(spec$variable)
+    if (is.na(col)) {
+      rows[[length(rows) + 1L]] <- make_row(spec$name, spec$variable, NA_character_,
+                                            note = "variable not in the analysis data")
+      next
+    }
+    nf <- folds_with(spec$variable)
+    if (nf < n_folds) {
+      r <- make_row(spec$name, spec$variable, NA_character_,
+        note = sprintf(paste0("not estimated: %s was in the nuisance models in %d of %d outer folds; ",
+                              "add it to NAMED_CONFOUNDER_SET to estimate this subgroup"), spec$variable, nf, n_folds))
+      r$n_folds_with_variable <- nf
+      rows[[length(rows) + 1L]] <- r
+      next
+    }
+    i0 <- length(rows)
+    x <- main_df[[col]][idx]
+    if (!is.null(spec$cutpoint)) {
+      xv <- suppressWarnings(as.numeric(as.character(x)))
+      groups <- list(!is.na(xv) & xv >= spec$cutpoint, !is.na(xv) & xv < spec$cutpoint)
+      labels <- c(paste0(">= ", spec$cutpoint), paste0("< ", spec$cutpoint))
+      n_missing <- sum(is.na(xv))
+    } else {
+      xc <- trimws(as.character(x))
+      lev <- as.character(spec$levels %||% sort(unique(xc[!is.na(xc) & nzchar(xc)])))
+      groups <- lapply(lev, function(l) !is.na(xc) & xc == l)
+      labels <- lev
+      n_missing <- sum(!Reduce(`|`, groups))
+    }
+    fitted <- list()
+    for (k in seq_along(groups)) {
+      d <- groups[[k]]
+      if (sum(d & A == 1L) < min_t || sum(d & A == 0L) < min_t) {
+        rows[[length(rows) + 1L]] <- make_row(spec$name, spec$variable, labels[k], d,
+          note = sprintf("fewer than %d treated or untreated respondents; not estimated", min_t))
+        next
+      }
+      # one subgroup that cannot be targeted does not lose the table.
+      tg <- tryCatch(retarget(d), error = function(e) e)
+      if (inherits(tg, "error")) {
+        rows[[length(rows) + 1L]] <- make_row(spec$name, spec$variable, labels[k], d,
+          note = paste("not estimated: targeting failed:", conditionMessage(tg)))
+        next
+      }
+      fitted[[length(fitted) + 1L]] <- list(label = labels[k], tg = tg)
+      rows[[length(rows) + 1L]] <- make_row(spec$name, spec$variable, labels[k], d, tg,
+        note = if (n_missing >= 10L) sprintf("%d respondents with no value are in no subgroup", n_missing) else
+          if (n_missing > 0L) "fewer than 10 respondents with no value are in no subgroup" else NA_character_)
+    }
+    if (length(fitted) >= 2L) for (k in 2:length(fitted)) {
+      rows[[length(rows) + 1L]] <- make_row(
+        spec$name, spec$variable,
+        sprintf("difference: (%s) minus (%s)", fitted[[k]]$label, fitted[[1L]]$label),
+        est = fitted[[k]]$tg$estimate - fitted[[1L]]$tg$estimate,
+        D = fitted[[k]]$tg$D - fitted[[1L]]$tg$D,
+        note = "difference of subgroup ATTs; interval and p-value test equal effects")
+    }
+    for (j in seq_len(length(rows) - i0)) rows[[i0 + j]]$n_folds_with_variable <- nf
+  }
+  out <- do.call(rbind, rows)
+  rownames(out) <- NULL
+  out
+}
+
+# shared inputs for the ATT balance battery. Rows follow the fit's
+# respondent IDs; the weights are the cross-fitted ones the estimator uses (survey
+# weight for the treated, survey weight x g/(1-g) for controls, with g the bounded
+# out-of-fold propensity). `adjusted` is every variable any nuisance model saw: the
+# forced set plus the variables kept in any outer fold.
+att_balance_frame <- function(tmle_fit, cfg, main_df, extra = character(0)) {
+  ac <- tmle_fit$att_components
+  ids <- as.character(tmle_fit$respondent_ids)
+  idx <- match(ids, as.character(main_df[[cfg$analysis$id_var]]))
+  if (anyNA(idx))
+    stop("Balance diagnostics: some analytic respondents are absent from the analysis data.", call. = FALSE)
+  A <- as.integer(ac$A); w <- as.numeric(ac$weights); g <- as.numeric(tmle_fit$gn)
+  kept <- tmle_fit$kept_by_fold
+  if (is.null(kept) || !length(unlist(kept))) kept <- tmle_fit$selected_by_fold
+  adjusted <- unique(c(get_mandatory_W(cfg), unlist(kept, use.names = FALSE)))
+  # copy only the columns the caller needs (the adjusted set plus
+  # `extra`), not the whole analysis frame.
+  cols <- intersect(unique(c(adjusted, extra)), names(main_df))
+  list(df = main_df[idx, cols, drop = FALSE], A = A, w = w, g = g,
+       w_att = w * ifelse(A == 1L, 1, g / pmax(1 - g, 1e-6)),
+       fold = as.integer(tmle_fit$outer_fold), kept_by_fold = kept,
+       adjusted = adjusted)
+}
+
+# Balance rows (survey-weighted before, ATT-weighted after) for `vars` on the rows in `rows`.
+att_balance_rows <- function(bf, cfg, vars, rows = rep(TRUE, length(bf$A)), label = "") {
+  vars <- intersect(unique(as.character(vars)), names(bf$df))
+  out <- lapply(vars, function(v) {
+    rule <- get_missing_rule(bf$df[[v]], cfg$preprocessing, variable_name = v)
+    x <- prepare_balance_variable(bf$df[[v]], rule, cfg$preprocessing)
+    r <- tryCatch(balance_one_variable(x[rows], bf$A[rows], bf$w[rows], bf$w_att[rows], v),
+                  error = function(e) NULL)
+    if (!is.null(r)) r$comparison <- label
+    r
+  })
+  out <- Filter(Negate(is.null), out)
+  if (!length(out)) return(data.frame())
+  out <- do.call(rbind, out)
+  rownames(out) <- NULL
+  out
+}
+
+# How many of the balanced variables would exceed |SMD| thr by chance alone, if the groups
+# were exchangeable: an SMD's sampling SD is about sqrt(1/ESS_treated + 1/ESS_control).
+# both sizes are Kish effective sizes of the survey (x ATT) weights (the raw
+# treated count overstated precision), and a factor reports its worst level, so a variable
+# with L levels counts as L - 1 chances (levels treated as independent; a binary variable is
+# one chance because its two level SMDs are equal in size). n_levels: one entry per variable.
+smd_chance_count <- function(n_levels, ess_treated, ess_control, thr) {
+  n_levels <- as.numeric(n_levels); n_levels <- n_levels[is.finite(n_levels)]
+  if (!length(n_levels) || !is.finite(ess_treated) || !is.finite(ess_control) ||
+      ess_treated < 1 || ess_control < 1) return(NA_real_)
+  p <- 2 * stats::pnorm(-thr / sqrt(1 / ess_treated + 1 / ess_control))
+  sum(1 - (1 - p)^pmax(1, n_levels - 1))
+}
+# Number of levels each balanced variable has within `rows` (1 for a numeric variable), as
+# balance_one_variable() sees it.
+balance_level_counts <- function(bf, cfg, vars, rows) {
+  vapply(as.character(vars), function(v) {
+    rule <- get_missing_rule(bf$df[[v]], cfg$preprocessing, variable_name = v)
+    x <- prepare_balance_variable(bf$df[[v]], rule, cfg$preprocessing)[rows]
+    if (is.numeric(x) || is.integer(x)) return(1)
+    xc <- as.character(x); xc[is.na(xc)] <- "Missing"
+    as.numeric(length(unique(xc)))
+  }, numeric(1), USE.NAMES = FALSE)
+}
+
+# One row per outer fold: the fold's held-out rows, weighted by the propensity model
+# that never saw them, checked against that fold's own adjustment set. Meant to spot a
+# badly fitted fold; the pooled ATT balance table is the main result.
+build_att_balance_by_fold <- function(tmle_fit, cfg, main_df) {
+  bf <- att_balance_frame(tmle_fit, cfg, main_df)
+  thr <- as.numeric(cfg$diagnostics$balance_threshold %||% 0.1)
+  rows <- lapply(sort(unique(bf$fold)), function(v) {
+    r <- bf$fold == v
+    vars <- unique(c(get_mandatory_W(cfg), bf$kept_by_fold[[v]]))
+    tab <- att_balance_rows(bf, cfg, vars, r, paste0("fold_", v))
+    a <- if (nrow(tab)) abs(tab$smd_post) else numeric(0)
+    ctrl <- r & bf$A == 0L
+    odds <- bf$g[ctrl] / pmax(1 - bf$g[ctrl], 1e-6)
+    worst <- if (any(is.finite(a))) which.max(replace(a, !is.finite(a), -Inf)) else NA_integer_
+    data.frame(
+      outer_fold = v, n = sum(r), n_treated = sum(r & bf$A == 1L),
+      n_variables_adjusted = length(vars), n_variables_balanced = nrow(tab),
+      control_att_weight_ess = kish_eff_n(bf$w[ctrl] * odds),
+      control_odds_max = if (length(odds)) min(max(odds), as.numeric(cfg$diagnostics$overlap_bands$top_code_odds %||% 50)) else NA_real_,   
+      max_abs_smd_post = if (is.na(worst)) NA_real_ else a[worst],
+      variable_max_abs_smd_post = if (is.na(worst)) NA_character_ else tab$variable[worst],
+      n_abs_smd_post_above_threshold = sum(a > thr, na.rm = TRUE),
+      n_expected_above_threshold_by_chance = smd_chance_count(
+        balance_level_counts(bf, cfg, tab$variable[is.finite(a)], r),
+        kish_eff_n(bf$w[r & bf$A == 1L]), kish_eff_n(bf$w[ctrl] * odds), thr),
+      threshold = thr, stringsAsFactors = FALSE)
+  })
+  do.call(rbind, rows)
+}
+
+# the most imbalanced candidates after ATT weighting that no
+# nuisance model adjusted for. Read from the all-candidate scan that the ATT balance
+# table already computes. A large post-weighting imbalance here, on a variable that
+# plausibly affects hours, is the visible trace of a confounder the screen dropped.
+build_att_unselected_imbalance <- function(bal_att, tmle_fit, cfg) {
+  scan <- attr(bal_att, "all_candidate_balance_scan")
+  if (is.null(scan) || !nrow(scan)) return(data.frame())
+  # a variable counts as adjusted only if it was forced in or in the
+  # final design of every outer fold; partly adjusted variables are listed with their
+  # fold count (one kept in 1 of 5 folds was unadjusted for 80% of respondents).
+  sf <- tmle_fit$selection_frequency
+  V <- if (!is.null(sf) && nrow(sf)) sf$n_folds[1L] else length(tmle_fit$kept_by_fold)
+  nf <- if (!is.null(sf) && nrow(sf)) sf$n_folds_in_final_design[match(scan$variable, sf$variable)] else
+    vapply(scan$variable, function(v) sum(vapply(tmle_fit$kept_by_fold, function(k) v %in% k, logical(1))), integer(1))
+  nf[is.na(nf)] <- 0L
+  forced <- tolower(scan$variable) %in% tolower(get_mandatory_W(cfg))
+  pick <- !forced & nf < V & is.finite(scan$abs_smd_post)
+  s <- scan[pick, , drop = FALSE]
+  if (!nrow(s)) return(data.frame())
+  s$n_folds_in_final_design <- nf[pick]
+  s <- s[order(-s$abs_smd_post), , drop = FALSE]
+  s <- s[seq_len(min(as.integer(cfg$diagnostics$att_unselected_top_n %||% 20L), nrow(s))), , drop = FALSE]
+  items_out <- if (isTRUE(cfg$final_tmle$drop_items_when_summary %||% TRUE) &&
+                   identical(cfg$analysis$protected_W_mode %||% "items", "summary"))
+    as.character(cfg$final_tmle$protected_W_items %||% paste0("H1FS", 1:19)) else character(0)
+  # Variables that never reached a lasso (prefilter or exclusion) are told apart from
+  # those the screen saw and did not keep.
+  slog <- tmle_fit$selection_log
+  in_pool <- if (!is.null(slog) && nrow(slog)) {
+    keep <- if ("prefilter_kept" %in% names(slog)) (slog$prefilter_kept %in% TRUE | is.na(slog$prefilter_kept)) else rep(TRUE, nrow(slog))
+    unique(as.character(slog$variable[keep]))
+  } else s$variable
+  s$reason_not_adjusted <- ifelse(s$variable %in% items_out,
+    "excluded from the screen: item of the forced Wave I total",
+    ifelse(canonical_role_key(s$variable) %in% birthweight_parts_out_of_screen(cfg),   
+    "excluded from the screen: part of the forced birth weight",
+    ifelse(s$n_folds_in_final_design > 0L, "kept in some outer folds only",
+      ifelse(s$variable %in% in_pool, "screened, not selected in any outer fold",
+             "never screened (prefilter or exclusion)"))))
+  s$n_folds <- V
+  s$n_candidates_scanned <- nrow(scan)
+  s$n_unadjusted_above_threshold <- sum(!forced & nf < V &
+                                          scan$abs_smd_post > (cfg$diagnostics$balance_threshold %||% 0.1),
+                                        na.rm = TRUE)
+  s$rank <- seq_len(nrow(s))
+  rownames(s) <- NULL
+  s
+}
+
+# distributions of the adjusted numeric covariates by exposure,
+# before and after ATT weighting, as binned weighted shares that can leave the
+# enclave. Bins start at pooled quantiles (or at each value, for variables with few
+# distinct values) and adjacent bins are merged until every bin holds at least
+# min_cell treated and min_cell control respondents (unweighted), so no published
+# share rests on fewer people; the outermost bins are open-ended, so no single
+# respondent's extreme value is shown. Missing values are reported in their own row
+# and blanked when either group has fewer than min_cell missing.
+build_att_overlap_bins <- function(tmle_fit, cfg, main_df) {
+  oc <- cfg$diagnostics$overlap_bins %||% list()
+  if (!isTRUE(oc$enabled %||% TRUE)) return(data.frame())
+  bf <- att_balance_frame(tmle_fit, cfg, main_df)
+  min_cell <- as.integer(oc$min_cell %||% 10L)
+  n_bins <- as.integer(oc$n_bins %||% 20L)
+  max_discrete <- as.integer(oc$max_distinct_discrete %||% 10L)
+  A <- bf$A; w <- bf$w; wa <- bf$w_att
+  share <- function(wt, sel, den) if (sum(wt[den]) > 0) sum(wt[sel]) / sum(wt[den]) else NA_real_
+  fmt <- function(z) trimws(formatC(z, digits = 4, format = "g"))
+  out <- list()
+  for (v in bf$adjusted) {
+    if (!v %in% names(bf$df)) next
+    rule <- get_missing_rule(bf$df[[v]], cfg$preprocessing, variable_name = v)
+    x <- prepare_balance_variable(bf$df[[v]], rule, cfg$preprocessing)
+    if (!is.numeric(x)) next
+    ok <- is.finite(x)
+    if (sum(ok & A == 1L) < 2L * min_cell || sum(ok & A == 0L) < 2L * min_cell) next
+    vals <- sort(unique(x[ok]))
+    discrete <- length(vals) <= max_discrete
+    if (discrete) {
+      bin <- match(x, vals); nb <- length(vals)
+    } else {
+      edges <- unique(stats::quantile(x[ok], probs = seq(0, 1, length.out = n_bins + 1L), type = 8, names = FALSE))
+      nb <- length(edges) - 1L
+      bin <- findInterval(x, edges, rightmost.closed = TRUE, all.inside = TRUE)
+    }
+    n1 <- tabulate(bin[ok & A == 1L], nb); n0 <- tabulate(bin[ok & A == 0L], nb)
+    grp <- integer(nb); cur <- 1L; a1 <- 0; a0 <- 0
+    for (b in seq_len(nb)) {
+      grp[b] <- cur; a1 <- a1 + n1[b]; a0 <- a0 + n0[b]
+      if (a1 >= min_cell && a0 >= min_cell && b < nb) { cur <- cur + 1L; a1 <- 0; a0 <- 0 }
+    }
+    if ((a1 < min_cell || a0 < min_cell) && cur > 1L) grp[grp == cur] <- cur - 1L
+    K <- max(grp)
+    if (K < 2L) next
+    mb <- grp[bin]
+    rows <- lapply(seq_len(K), function(k) {
+      members <- which(grp == k)
+      if (discrete) {
+        lo <- vals[min(members)]; hi <- vals[max(members)]
+        label <- if (lo == hi) fmt(lo) else paste0(fmt(lo), " to ", fmt(hi))
+      } else {
+        lo <- if (k == 1L) NA_real_ else edges[min(members)]
+        hi <- if (k == K) NA_real_ else edges[max(members) + 1L]
+        # findInterval() makes bins closed on the left, [lo, hi), so
+        # the labels say so (v1 labelled them (lo, hi] and misplaced tied values).
+        label <- if (k == 1L) paste0("< ", fmt(hi)) else if (k == K) paste0(">= ", fmt(lo)) else
+          paste0("[", fmt(lo), ", ", fmt(hi), ")")
+      }
+      inb <- ok & !is.na(mb) & mb == k
+      data.frame(variable = v, kind = if (discrete) "discrete" else "binned", bin = k, bin_label = label,
+                 lower = lo, upper = hi, n_base_bins = length(members),
+                 # how many 1/n_bins quantile slices of all respondents the bin
+                 # holds (tied quantiles can make one bin hold several); the plot divides by it.
+                 slices = if (discrete) 1 else n_bins * sum(inb) / sum(ok),
+                 share_treated = share(w, inb & A == 1L, ok & A == 1L),
+                 share_control_pre = share(w, inb & A == 0L, ok & A == 0L),
+                 share_control_post = share(wa, inb & A == 0L, ok & A == 0L),
+                 stringsAsFactors = FALSE)
+    })
+    miss1 <- sum(!ok & A == 1L); miss0 <- sum(!ok & A == 0L)
+    show_miss <- miss1 >= min_cell && miss0 >= min_cell
+    rows[[length(rows) + 1L]] <- data.frame(
+      variable = v, kind = "missing", bin = NA_integer_, bin_label = "missing", lower = NA_real_, upper = NA_real_,
+      n_base_bins = NA_integer_, slices = NA_real_,
+      share_treated = if (show_miss) share(w, !ok & A == 1L, A == 1L) else NA_real_,
+      share_control_pre = if (show_miss) share(w, !ok & A == 0L, A == 0L) else NA_real_,
+      share_control_post = if (show_miss) share(wa, !ok & A == 0L, A == 0L) else NA_real_,
+      stringsAsFactors = FALSE)
+    out[[v]] <- do.call(rbind, rows)
+  }
+  if (!length(out)) return(data.frame())
+  res <- do.call(rbind, out)
+  # only weighted shares are published; unweighted bin counts, with
+  # the published totals, would let a blanked missing cell be recovered by subtraction.
+  res$min_cell <- min_cell
+  rownames(res) <- NULL
+  res
+}
+
+# Draw the binned shares: treated (black), controls before weighting (grey, dashed)
+# and controls after ATT weighting (orange). Built from the exportable table only.
+# A bin merged from several quantile slices is shown per slice, so merging for
+# disclosure does not draw a spike.
+plot_att_overlap_bins <- function(bins, path, per_page = 12L) {
+  if (is.null(bins) || !nrow(bins)) return(invisible(NULL))
+  vars <- unique(bins$variable)
+  grDevices::pdf(path, width = 11, height = 8.5)
+  on.exit(grDevices::dev.off(), add = TRUE)
+  op <- graphics::par(mfrow = c(3, 4), mar = c(4.5, 3.2, 2.2, 0.6), mgp = c(2, 0.6, 0))
+  on.exit(graphics::par(op), add = TRUE, after = FALSE)
+  for (i in seq_along(vars)) {
+    b <- bins[bins$variable == vars[i] & bins$kind != "missing", , drop = FALSE]
+    k <- seq_len(nrow(b))
+    per <- ifelse(b$kind == "binned", b$slices, 1)   
+    b$share_treated <- b$share_treated / per; b$share_control_pre <- b$share_control_pre / per
+    b$share_control_post <- b$share_control_post / per
+    ymax <- max(c(b$share_treated, b$share_control_pre, b$share_control_post), na.rm = TRUE)
+    graphics::plot(k, b$share_treated, type = "n", ylim = c(0, 1.12 * ymax), xaxt = "n",
+                   xlab = "", ylab = if (all(b$kind == "binned")) "weighted share per quantile slice" else "weighted share",
+                   main = vars[i], cex.main = 0.95)
+    graphics::axis(1, at = k, labels = b$bin_label, las = 2, cex.axis = 0.55)
+    graphics::lines(k, b$share_control_pre, type = "b", pch = 1, lty = 2, col = "grey45")
+    graphics::lines(k, b$share_control_post, type = "b", pch = 16, col = "#D9622B")
+    graphics::lines(k, b$share_treated, type = "b", pch = 15, col = "black")
+    if ((i - 1L) %% per_page == 0L)
+      graphics::legend("topright", legend = c("Depressed (treated)", "Controls, before weighting", "Controls, ATT-weighted"),
+                       col = c("black", "grey45", "#D9622B"), pch = c(15, 1, 16), lty = c(1, 2, 1), bty = "n", cex = 0.65)
+  }
+  invisible(path)
+}
+
+att_subgroup_masks <- function(spec, x) {
+  if (!is.null(spec$cutpoint)) {
+    xv <- suppressWarnings(as.numeric(as.character(x)))
+    list(masks = list(!is.na(xv) & xv >= spec$cutpoint, !is.na(xv) & xv < spec$cutpoint),
+         labels = c(paste0(">= ", spec$cutpoint), paste0("< ", spec$cutpoint)))
+  } else {
+    xc <- trimws(as.character(x))
+    lev <- as.character(spec$levels %||% sort(unique(xc[!is.na(xc) & nzchar(xc)])))
+    list(masks = lapply(lev, function(l) !is.na(xc) & xc == l), labels = lev)
+  }
+}
+
+build_att_subgroup_balance <- function(tmle_fit, cfg, main_df) {
+  sg <- cfg$diagnostics$att_subgroups
+  if (!isTRUE(sg$enabled %||% FALSE) || !length(sg$specs)) return(data.frame())
+  bf <- att_balance_frame(tmle_fit, cfg, main_df,
+                          extra = vapply(sg$specs, function(s) as.character(s$variable), character(1)))
+  min_t <- as.integer(sg$min_treated %||% 30L)
+  thr <- as.numeric(cfg$diagnostics$balance_threshold %||% 0.1)
+  out <- list()
+  for (spec in sg$specs) {
+    if (!spec$variable %in% names(bf$df)) {
+      message(sprintf("  [diag] Subgroup balance: %s is not in the analysis data; skipped.", spec$variable))
+      next
+    }
+    m <- att_subgroup_masks(spec, bf$df[[spec$variable]])
+    for (k in seq_along(m$masks)) {
+      d <- m$masks[[k]]
+      if (sum(d & bf$A == 1L) < min_t || sum(d & bf$A == 0L) < min_t) next
+      # The subgroup's defining variable is constant within it.
+      tab <- att_balance_rows(bf, cfg, setdiff(bf$adjusted, spec$variable), d,
+                              paste0(spec$name, ": ", m$labels[k]))
+      if (!nrow(tab)) next
+      ctrl <- d & bf$A == 0L
+      tab$subgroup_variable <- spec$name; tab$subgroup <- m$labels[k]
+      # observed counts under 10 are not published.
+      for (cc in c("n_observed_group1", "n_observed_group0"))
+        tab[[cc]][!is.na(tab[[cc]]) & tab[[cc]] < 10L] <- NA_integer_
+      tab$subgroup_n_treated <- sum(d & bf$A == 1L)
+      tab$subgroup_control_att_weight_ess <- kish_eff_n(bf$w_att[ctrl])
+      tab$subgroup_n_abs_smd_post_above_threshold <- sum(abs(tab$smd_post) > thr, na.rm = TRUE)
+      tab$subgroup_n_expected_above_threshold_by_chance <- smd_chance_count(
+        balance_level_counts(bf, cfg, tab$variable[is.finite(tab$smd_post)], d),
+        kish_eff_n(bf$w_att[d & bf$A == 1L]), kish_eff_n(bf$w_att[ctrl]), thr)
+      out[[length(out) + 1L]] <- tab
+    }
+  }
+  if (!length(out)) return(data.frame())
+  res <- do.call(rbind, out)
+  rownames(res) <- NULL
+  res
+}
+
+build_att_overlap_by_band <- function(tmle_fit, cfg, main_df) {
+  bc <- cfg$diagnostics$overlap_bands %||% list()
+  v <- bc$variable %||% "MHSum_W1"
+  bf <- att_balance_frame(tmle_fit, cfg, main_df, extra = v)
+  if (!v %in% names(bf$df)) {
+    message(sprintf("  [diag] Overlap by band: %s is not in the analysis data; skipped.", v))
+    return(data.frame())
+  }
+  cuts <- as.numeric(bc$cuts %||% c(0, 10, 16, 19, 30, Inf))
+  min_cell <- as.integer(bc$min_cell %||% 10L)
+  x <- suppressWarnings(as.numeric(as.character(bf$df[[v]])))
+  band <- cut(x, breaks = cuts, right = FALSE, include.lowest = TRUE)
+  A <- bf$A; g <- bf$g
+  odds <- g / pmax(1 - g, 1e-6)
+  tot_ctrl <- sum(bf$w_att[A == 0L]); tot_trt <- sum(bf$w[A == 1L])
+  levs <- c(levels(band), if (any(is.na(band))) NA_character_)
+  rows <- lapply(levs, function(l) {
+    r <- if (is.na(l)) is.na(band) else !is.na(band) & band == l
+    t1 <- r & A == 1L; c0 <- r & A == 0L
+    small <- sum(t1) < min_cell || sum(c0) < min_cell
+    data.frame(
+      variable = v, band = if (is.na(l)) "missing" else l,
+      n_treated = if (small) NA_integer_ else sum(t1), n_control = if (small) NA_integer_ else sum(c0),
+      suppressed_small_cell = small,
+      weighted_share_treated = if (small) NA_real_ else sum(bf$w[t1]) / sum(bf$w[r]),
+      share_of_treated_weight = if (small) NA_real_ else sum(bf$w[t1]) / tot_trt,
+      share_of_control_att_weight = if (small) NA_real_ else sum(bf$w_att[c0]) / tot_ctrl,
+      g_treated_median = if (small) NA_real_ else stats::median(g[t1]),
+      g_control_median = if (small) NA_real_ else stats::median(g[c0]),
+      control_att_weight_ess = if (small) NA_real_ else kish_eff_n(bf$w_att[c0]),
+      control_odds_p99 = if (small) NA_real_ else stats::quantile(odds[c0], 0.99, names = FALSE, type = 8),
+      control_odds_max_top_coded = if (small) NA_real_ else min(max(odds[c0]), as.numeric(bc$top_code_odds %||% 50)),
+      stringsAsFactors = FALSE)
+  })
+  res <- do.call(rbind, rows)
+  # disclosure. When only one band is blanked, the next smallest is
+  # blanked too, so neither can be recovered from the totals; counts are rounded to the
+  # nearest 10; the 99th percentile of the control odds is top-coded like the maximum.
+  if (sum(res$suppressed_small_cell) == 1L && sum(!res$suppressed_small_cell) >= 2L) {
+    open <- which(!res$suppressed_small_cell)
+    j <- open[which.min(res$n_treated[open] + res$n_control[open])]
+    res[j, setdiff(names(res), c("variable", "band", "suppressed_small_cell"))] <- NA
+    res$suppressed_small_cell[j] <- TRUE
+  }
+  res$n_treated <- round(res$n_treated, -1); res$n_control <- round(res$n_control, -1)
+  res$control_odds_p99 <- pmin(res$control_odds_p99, as.numeric(bc$top_code_odds %||% 50))
+  res$min_cell <- min_cell
+  res
+}
+
+# balance on nonlinear terms of the strongest confounder. If the
+# propensity model captures Wave I symptoms only roughly, the means of the total can
+# balance while its square or its interaction with sex do not. Each term is an R
+# expression evaluated in the analysis data; terms whose variables are absent are skipped.
+build_att_extra_term_balance <- function(tmle_fit, cfg, main_df) {
+  terms <- cfg$diagnostics$balance_extra_terms %||% list()
+  if (!length(terms)) return(data.frame())
+  bf <- att_balance_frame(tmle_fit, cfg, main_df, extra = unique(unlist(lapply(terms, function(tm)
+    tryCatch(all.vars(parse(text = tm$expr)), error = function(e) character(0))))))
+  rows <- lapply(terms, function(tm) {
+    x <- tryCatch(eval(parse(text = tm$expr), envir = bf$df, enclos = baseenv()),
+                  error = function(e) NULL)
+    if (is.null(x) || length(x) != length(bf$A)) {
+      message(sprintf("  [diag] Nonlinear term %s skipped: its variables are not all in the analysis data.", tm$name))
+      return(NULL)
+    }
+    x <- suppressWarnings(as.numeric(x))
+    r <- balance_one_variable(x, bf$A, bf$w, bf$w_att, tm$name)
+    r$expression <- tm$expr
+    r
+  })
+  rows <- Filter(Negate(is.null), rows)
+  if (!length(rows)) return(data.frame())
+  out <- do.call(rbind, rows)
+  rownames(out) <- NULL
+  out
+}
+
+build_att_mnar_pattern_mixture <- function(tmle_fit, cfg) {
+  ac <- mnar_composite_components(tmle_fit$att_components)
   if (is.null(ac)) return(data.frame())
   needed <- c("A", "weights", "delta_Y", "pi_AW", "pi_1W", "pi_0W",
               "Y_bounded_orig", "Qbar1W_orig", "Qbar0W_orig", "cluster",
@@ -1067,7 +2179,7 @@ build_att_mnar_pattern_mixture <- function(tmle_fit, cfg) {
   if (!is.finite(den_att) || den_att <= 0)
     stop("MNAR sensitivity has no positive treated mass.", call. = FALSE)
   obs <- ac$delta_Y == 1L & is.finite(ac$Y_bounded_orig)
-  ipcw_w <- w[obs] / ac$pi_AW[obs]
+  ipcw_w <- composite_observed_weights(ac)[obs]
   outcome_sd <- sqrt(weighted_var_safe(ac$Y_bounded_orig[obs], ipcw_w))
   if (!is.finite(outcome_sd) || outcome_sd <= 0)
     stop("MNAR sensitivity could not estimate a positive canonical-outcome SD.", call. = FALSE)
@@ -1112,20 +2224,8 @@ build_att_mnar_pattern_mixture <- function(tmle_fit, cfg) {
   do.call(rbind, out)
 }
 
-# ---------------------------------------------------------------------------
-# MNAR sensitivity extensions (v8.28): shared fixed-nuisance machinery.
-# ---------------------------------------------------------------------------
-# Extracts the pieces of the TARGETED ATT fit needed to re-evaluate the point
-# estimate under alternative assumptions about the conditional mean of the
-# outcome among non-responders.  Nothing here refits a nuisance model, changes
-# the estimand, or touches the primary ATT: every downstream diagnostic is a
-# deterministic function of quantities already produced by run_final_cv_tmle().
-#
-# All three new diagnostics route through this helper and through
-# mnar_net_shift_from_means() so that they are numerically consistent with
-# att_mnar_pattern_mixture.csv by construction (identical arithmetic; only the
-# choice of the non-responder conditional means differs).
 mnar_fixed_nuisance_components <- function(ac) {
+  ac <- mnar_composite_components(ac)
   needed <- c("A", "weights", "delta_Y", "pi_AW", "pi_1W", "pi_0W",
               "Y_bounded_orig", "Qbar1W_orig", "Qbar0W_orig",
               "psi_att", "att_se", "y_lower", "y_upper", "inference_df")
@@ -1142,7 +2242,7 @@ mnar_fixed_nuisance_components <- function(ac) {
   obs <- ac$delta_Y == 1L & is.finite(ac$Y_bounded_orig)
   if (!any(obs))
     stop("MNAR fixed-nuisance components have no observed outcomes.", call. = FALSE)
-  ipcw_w <- w[obs] / ac$pi_AW[obs]
+  ipcw_w <- composite_observed_weights(ac)[obs]
   outcome_sd <- sqrt(weighted_var_safe(ac$Y_bounded_orig[obs], ipcw_w))
   if (!is.finite(outcome_sd) || outcome_sd <= 0)
     stop("MNAR fixed-nuisance components could not estimate a positive outcome SD.",
@@ -1201,7 +2301,7 @@ build_att_mnar_breakdown <- function(tmle_fit, cfg) {
   grid_n  <- as.integer(cfg$diagnostics$mnar_breakdown_grid_n %||% 601L)
   if (!is.finite(max_sd) || max_sd <= 0) stop("mnar_breakdown_max_sd must be positive.", call. = FALSE)
   if (!is.finite(grid_n) || grid_n < 11L) stop("mnar_breakdown_grid_n must be >= 11.", call. = FALSE)
-
+  
   base_row <- function(nm, u1, u0, s, note) {
     net <- if (is.na(s)) NA_real_ else
       unname(mnar_net_shift_from_deltas(cmp, s * u1 * cmp$outcome_sd,
@@ -1223,12 +2323,12 @@ build_att_mnar_breakdown <- function(tmle_fit, cfg) {
       configured_outcome_cap_held_fixed = TRUE,
       note = note, stringsAsFactors = FALSE)
   }
-
+  
   # If the primary interval already admits the null there is no breakdown point.
   if (ci_lo0 <= 0 && ci_hi0 >= 0)
     return(base_row("not_applicable", NA_real_, NA_real_, NA_real_,
                     "Primary interval already includes the null; breakdown point undefined."))
-
+  
   # margin(s) < 0  <=>  interval still excludes the null at signed shift s.
   margin_at <- if (ci_hi0 < 0) {
     function(s, u1, u0) cmp$psi_att +
@@ -1237,11 +2337,11 @@ build_att_mnar_breakdown <- function(tmle_fit, cfg) {
       cmp$tcrit * cmp$att_se
   } else {
     function(s, u1, u0) -(cmp$psi_att +
-      unname(mnar_net_shift_from_deltas(cmp, s * u1 * cmp$outcome_sd,
-                                        s * u0 * cmp$outcome_sd)["net"]) -
-      cmp$tcrit * cmp$att_se)
+                            unname(mnar_net_shift_from_deltas(cmp, s * u1 * cmp$outcome_sd,
+                                                              s * u0 * cmp$outcome_sd)["net"]) -
+                            cmp$tcrit * cmp$att_se)
   }
-
+  
   scan_direction <- function(u1, u0) {
     grid <- seq(0, max_sd, length.out = grid_n)
     best <- NA_real_
@@ -1259,7 +2359,7 @@ build_att_mnar_breakdown <- function(tmle_fit, cfg) {
     }
     best
   }
-
+  
   dirs <- list(
     list(nm = "treated_arm_only",       u1 = 1,    u0 = 0),
     list(nm = "control_arm_only",       u1 = 0,    u0 = 1),
@@ -1358,8 +2458,8 @@ build_att_mnar_calibrated <- function(tmle_fit, cfg) {
          call. = FALSE)
   cmp <- mnar_fixed_nuisance_components(ac)
   bd <- build_att_mnar_breakdown(tmle_fit, cfg)
-  if (!nrow(bd) || all(is.na(bd$breakdown_delta_sd_abs))) return(data.frame())
-
+  if (!nrow(bd)) stop("Calibrated MNAR sensitivity could not obtain the breakdown diagnostic.", call. = FALSE)
+  
   obs <- cmp$obs
   pv <- cmp$pi_AW[obs]; yv <- cmp$Y_obs[obs]; wv <- cmp$weights[obs]
   cl <- as.character(ac$cluster)[obs]
@@ -1370,12 +2470,12 @@ build_att_mnar_calibrated <- function(tmle_fit, cfg) {
   if (length(pv) < 50L)
     stop("Calibrated MNAR sensitivity has too few observed rows.", call. = FALSE)
   probs <- as.numeric(cfg$diagnostics$mnar_calibration_probs)
-
+  
   psu_map <- unique(data.frame(cluster = cl, stratum = st, stringsAsFactors = FALSE))
   if (anyDuplicated(psu_map$cluster))
     stop("A PSU maps to more than one REGION in the calibrated MNAR sample.",
          call. = FALSE)
-
+  
   measured_gap <- function(p, y, w) {
     qs <- weighted_hf8_quantiles(p, w, probs)
     if (!all(is.finite(qs)) || qs[1L] >= qs[2L]) return(NA_real_)
@@ -1390,7 +2490,7 @@ build_att_mnar_calibrated <- function(tmle_fit, cfg) {
          call. = FALSE)
   M_dollars <- abs(M_signed)
   M_sd <- M_dollars / cmp$outcome_sd
-
+  
   B <- as.integer(cfg$diagnostics$mnar_calibration_boot_reps)
   seed <- as.integer(cfg$diagnostics$mnar_calibration_boot_seed)
   min_valid <- as.integer(cfg$diagnostics$mnar_calibration_min_valid_boot_reps)
@@ -1419,7 +2519,7 @@ build_att_mnar_calibrated <- function(tmle_fit, cfg) {
   M_lo <- unname(stats::quantile(boot_abs, 0.025, type = 8))
   M_hi <- unname(stats::quantile(boot_abs, 0.975, type = 8))
   sign_reversal_fraction <- mean(sign(boot_signed[valid_boot]) != sign(M_signed))
-
+  
   out <- lapply(seq_len(nrow(bd)), function(i) {
     s_abs <- bd$breakdown_delta_sd_abs[i]
     gam <- if (is.na(s_abs)) NA_real_ else s_abs / M_sd
@@ -1459,7 +2559,341 @@ build_att_mnar_calibrated <- function(tmle_fit, cfg) {
 }
 
 
+# ---------------------------------------------------------------------------
+# Prognostic-score balance (Stuart, Lee & Leacy 2013).
+# The ASMD in the prognostic score correlates more strongly with actual bias
+# than covariate-by-covariate SMDs, because it weights each covariate by its
+# relevance to the OUTCOME rather than treating all covariates equally.
+# Qbar0W_initial_orig is the initial, held-out control-outcome surface BEFORE
+# full-sample ATT targeting. No validation outcomes enter its own prediction.
+# Interpretation caveat: a prognostic score built from a weak outcome model is
+# itself weakly informative; report Q's held-out R-squared alongside it.
+# ---------------------------------------------------------------------------
+build_prognostic_score_balance <- function(tmle_fit, cfg) {
+  ac <- tmle_fit$att_components
+  if (is.null(ac) || is.null(ac$Qbar0W_initial_orig)) return(data.frame())
+  A <- as.integer(ac$A); w <- as.numeric(ac$weights)
+  g <- as.numeric(ac$gn); ps <- as.numeric(ac$Qbar0W_initial_orig)
+  ref_ps <- NULL
+  ref_path <- cfg$diagnostics$prognostic_reference_score_path %||% NULL
+  if (!is.null(ref_path)) {
+    if (length(ref_path)!=1L || !is.character(ref_path) || !nzchar(ref_path) || !file.exists(ref_path))
+      stop("Requested prognostic reference file does not exist.",call.=FALSE)
+    rt <- utils::read.csv(ref_path,stringsAsFactors=FALSE,colClasses="character",comment.char="#")
+    need <- c("respondent_id","prognostic_score","outcome_family","outcome_wave","outcome_scale")
+    assert_required_columns(rt,need,"fixed prognostic reference")
+    ids <- as.character(rt$respondent_id)
+    if (anyNA(ids)||any(!nzchar(ids))||anyDuplicated(ids)) stop("Reference IDs must be complete and unique.",call.=FALSE)
+    ix <- match(as.character(tmle_fit$respondent_ids),ids)
+    if (anyNA(ix)) stop("Reference score does not cover the analytic cohort.",call.=FALSE)
+    ref_ps <- suppressWarnings(as.numeric(rt$prognostic_score[ix]))
+    if (any(!is.finite(ref_ps))) stop("Reference contains invalid scores.",call.=FALSE)
+    if (any(rt$outcome_family[ix]!=cfg$outcome$family) ||
+        any(rt$outcome_wave[ix]!=as.character(cfg$outcome$current_wave %||% cfg$outcome$waves)) ||
+        any(rt$outcome_scale[ix]!=configured_outcome_scale(cfg,tmle_fit$outcome_type)))
+      stop("Reference score outcome or scale does not match this specification.",call.=FALSE)
+  }
+  one_score <- function(score, source_label) {
+    ok <- is.finite(score) & is.finite(w) & w > 0 & is.finite(g)
+    if (sum(ok & A == 1L) < 2L || sum(ok & A == 0L) < 2L) return(NULL)
+    odds <- g / pmax(1 - g, 1e-6)
+    wt_t <- w[ok & A == 1L]
+    wt_c <- (w * odds)[ok & A == 0L]
+    ps_t <- score[ok & A == 1L]; ps_c <- score[ok & A == 0L]
+    wm <- function(x, u) sum(u * x) / sum(u)
+    wv <- function(x, u) { m <- wm(x, u); sum(u * (x - m)^2) / sum(u) }
+    m_t <- wm(ps_t, wt_t); m_c_pre <- wm(ps_c, w[ok & A == 0L])
+    m_c_post <- wm(ps_c, wt_c)
+    pooled_sd <- sqrt((wv(ps_t, wt_t) + wv(ps_c, w[ok & A == 0L])) / 2)
+    if (!is.finite(pooled_sd) || pooled_sd <= 0) return(NULL)
+    data.frame(
+      metric = c("prognostic_smd_pre", "prognostic_smd_post",
+                 "prognostic_mean_treated", "prognostic_mean_control_pre",
+                 "prognostic_mean_control_post", "prognostic_pooled_sd",
+                 "prognostic_gap_outcome_units", "n_treated", "n_control"),
+      value = c((m_t - m_c_pre) / pooled_sd, (m_t - m_c_post) / pooled_sd,
+                m_t, m_c_pre, m_c_post, pooled_sd, m_t - m_c_post,
+                sum(ok & A == 1L), sum(ok & A == 0L)),
+      score_source = source_label,
+      stringsAsFactors = FALSE)
+  }
+  rows <- list(one_score(ps, "this_run_refitted"))
+  if (!is.null(ref_ps)) rows[[length(rows) + 1L]] <- one_score(ref_ps, "fixed_reference")
+  rows <- rows[!vapply(rows, is.null, logical(1))]
+  if (!length(rows)) return(data.frame())
+  do.call(rbind, rows)
+}
+
+build_prognostic_score_export <- function(tmle_fit, cfg) {
+  ac <- tmle_fit$att_components
+  if (is.null(ac) || is.null(ac$Qbar0W_initial_orig) ||
+      is.null(tmle_fit$respondent_ids)) return(data.frame())
+  ps <- as.numeric(ac$Qbar0W_initial_orig)
+  ids <- as.character(tmle_fit$respondent_ids)
+  if (length(ps) != length(ids)) return(data.frame())
+  data.frame(
+    respondent_id = ids,
+    prognostic_score = ps,
+    outcome_family=cfg$outcome$family,
+    outcome_wave=as.character(cfg$outcome$current_wave %||% cfg$outcome$waves),
+    outcome_scale=configured_outcome_scale(cfg,tmle_fit$outcome_type),
+    score_definition = "held_out_initial_Qbar0W_original_scale",
+    pipeline_version = cfg$global$version %||% NA_character_,
+    run_id = cfg$global$run_id %||% NA_character_,
+    restricted_use_notice = "Respondent-linked derived values; keep inside the restricted-use environment.",
+    stringsAsFactors = FALSE)
+}
+
+# Fixed additive-bias sensitivity. An externally posited bias b means
+# E[estimator] = ATT_true + b, so corrected ATT = estimate - b. Conditional
+# intervals shift by the SAME fixed b. These do not quantify an omitted
+# variable's strength, account for uncertainty in b, or establish robustness.
+# Legacy function/toggle names remain callable; invalid OLS RVs are removed.
+build_ovb_robustness_values <- function(tmle_fit, cfg, alpha = 0.05) {
+  ac <- tmle_fit$att_components
+  if (is.null(ac)) return(data.frame())
+  est <- ac$psi_att; se <- ac$att_se; dfree <- ac$inference_df
+  if (length(est) != 1L || length(se) != 1L || length(dfree) != 1L ||
+      any(!is.finite(c(est, se, dfree))) || se < 0 || dfree <= 0)
+    stop("Fixed-bias sensitivity requires a finite ATT, SE and design df.", call. = FALSE)
+  crit <- stats::qt(1 - alpha / 2, dfree)
+  obs <- ac$delta_Y == 1L & is.finite(ac$Y_bounded_orig)
+  sd_y <- sqrt(weighted_var_safe(ac$Y_bounded_orig[obs],
+                                 composite_observed_weights(ac)[obs]))
+  grid <- cfg$diagnostics$additive_bias_grid
+  if (is.null(grid)) {
+    if (!is.finite(sd_y) || sd_y <= 0) return(data.frame())
+    grid <- sd_y * c(-0.2, -0.1, -0.05, 0, 0.05, 0.1, 0.2)
+  }
+  if (!is.numeric(grid) || !length(grid) || any(!is.finite(grid)))
+    stop("additive_bias_grid must contain finite biases in outcome units.", call. = FALSE)
+  b_ci <- if (abs(est) <= crit * se) 0 else sign(est) * (abs(est) - crit * se)
+  grid <- sort(unique(c(grid, 0, est, b_ci)))
+  data.frame(assumed_estimator_bias = grid,
+             assumed_bias_over_outcome_sd = grid / sd_y,
+             adjusted_att = est - grid,
+             conditional_ci_lower = est - grid - crit * se,
+             conditional_ci_upper = est - grid + crit * se,
+             bias_to_null_point = est, bias_to_ci_touch_null = b_ci,
+             primary_att = est, primary_se = se, inference_df = dfree,
+             outcome_sd_used = sd_y, bias_treated_as_fixed = TRUE,
+             interpretation = "Descriptive fixed-bias scenarios; not partial-R2 or measured-confounder calibration.",
+             stringsAsFactors = FALSE)
+}
+
+# ---------------------------------------------------------------------------
+# Outcome-source audit for the sequential composite. Known zeros do not
+# receive response inverse weights; pi describes eligible-person response.
+# ---------------------------------------------------------------------------
+build_structural_zero_pi_audit <- function(tmle_fit,cfg) {
+  ac <- tmle_fit$att_components
+  if (is.null(ac)||is.null(tmle_fit$eligibility)) return(data.frame())
+  S <- tmle_fit$eligibility; src <- tmle_fit$structural_zero_source
+  if (length(src)!=length(S)) stop("Outcome-source audit is not aligned.",call.=FALSE)
+  groups <- split(seq_along(S),interaction(src,ac$A,drop=TRUE))
+  do.call(rbind,lapply(groups,function(ii) data.frame(
+    outcome_source=src[ii[1L]],A=ac$A[ii[1L]],n=length(ii),
+    survey_weight_sum=sum(ac$weights[ii]),structural_zero=tmle_fit$structural_zero[ii[1L]],
+    known_contribution=S[ii[1L]]==0L,
+    interview_response_weight_used=S[ii[1L]]==1L,
+    observation_model="pi_is_response_given_A_W_and_eligibility_1",
+    stringsAsFactors=FALSE)))
+}
+
+# Optional conditional simulation diagnostic. It holds screening/recipes, Q,
+# eligibility and response surfaces fixed, but reproduces outer cross-fitting,
+# the full configured g library, g calibration, and survey-domain inference.
+# It is not a certificate of actual-data coverage or of the estimated-cap law.
+run_bootstrap_positivity_diagnostic <- function(tmle_fit,cfg) {
+  if (!isTRUE(cfg$diagnostics$enable_bootstrap_positivity_diagnostic)) return(NULL)
+  ac <- tmle_fit$att_components; designs <- tmle_fit$diagnostic_W_by_fold
+  if (is.null(ac)||!length(designs)||any(vapply(designs,is.null,logical(1))))
+    stop("Bootstrap requires all saved outer-fold predictor designs.",call.=FALSE)
+  if (!identical(tmle_fit$observation_model,"sequential_composite"))
+    stop("Bootstrap requires a sequential-composite completed fit.",call.=FALSE)
+  suppressPackageStartupMessages(library(SuperLearner))
+  register_custom_learners(cfg)
+  lib <- cfg$diagnostics$bootstrap_positivity_g_library %||% build_sl_library(cfg,"g")
+  if (!setequal(lib,build_sl_library(cfg,"g")))
+    stop("Bootstrap g library must match the primary g library.",call.=FALSE)
+  M <- as.integer(cfg$diagnostics$bootstrap_positivity_replicates %||% 200L)
+  budget <- as.numeric(cfg$diagnostics$bootstrap_positivity_max_seconds %||% 5400)
+  phi <- as.numeric(cfg$diagnostics$bootstrap_positivity_beta_precision %||% 12)
+  if (!is.finite(M)||M<1L||!is.finite(budget)||budget<=0||!is.finite(phi)||phi<=0)
+    stop("Invalid bootstrap count, budget or beta precision.",call.=FALSE)
+  n <- length(ac$A); w <- ac$weights
+  q1 <- tmle_fit$Qeligible1W; q0 <- tmle_fit$Qeligible0W
+  s1 <- tmle_fit$S1W; s0 <- tmle_fit$S0W
+  r1 <- ac$pi_1W; r0 <- ac$pi_0W; gdgp <- as.numeric(tmle_fit$gn_raw)
+  if (any(!is.finite(c(q1,q0,s1,s0,r1,r0,gdgp)))||any(gdgp<0|gdgp>1))
+    stop("Invalid fitted bootstrap-generating probabilities.",call.=FALSE)
+  lo <- tmle_fit$y_lower; rg <- tmle_fit$y_range
+  k1 <- tmle_fit$known1W %||% rep(0,n); k0 <- tmle_fit$known0W %||% rep(0,n)
+  assigned_c <- tmle_fit$assigned_value %||% 0
+  m1 <- s1*(q1*rg+lo)+(1-s1)*k1; m0 <- s0*(q0*rg+lo)+(1-s0)*k0
+  truth <- sum(w*gdgp*(m1-m0))/sum(w*gdgp)
+  if (!is.finite(truth)) stop("Bootstrap population has no treated mass.",call.=FALSE)
+  floors <- cfg$diagnostics$bootstrap_positivity_g_floors %||% c(.005,.025,.05)
+  if (isTRUE(cfg$diagnostics$bootstrap_positivity_include_sample_size_bound)) {
+    no <- sum(ac$delta_Y==1L)
+    floors <- c(floors,(cfg$diagnostics$att_g_clip_sample_size_constant %||% 5)/(sqrt(no)*log(no)))
+  }
+  floors <- sort(unique(c(floors,cfg$final_tmle$g_lower)))
+  if (any(!is.finite(floors)|floors<=0|floors>=cfg$final_tmle$g_upper))
+    stop("Invalid bootstrap propensity floors.",call.=FALSE)
+  frame <- tmle_fit$survey_design_frame
+  iv <- cfg$analysis$id_var; cv <- cfg$analysis$cluster_var
+  sv <- cfg$analysis$strata_var; wv <- cfg$analysis$weight_var
+  assert_required_columns(frame,c(iv,cv,sv,wv,".analysis_domain"),"bootstrap full design")
+  psus <- unique(frame[c(cv,sv)])
+  if (anyDuplicated(psus[[cv]])) stop("A bootstrap PSU maps to multiple strata.",call.=FALSE)
+  ids <- as.character(tmle_fit$respondent_ids)
+  t0 <- proc.time()[3]; rows <- list(); errors <- list(); planned <- M
+  progress <- build_unique_path(cfg,"bootstrap_progress.rds")
+  first_seconds <- NA_real_; stopped <- FALSE
+  seed <- seed_for(cfg,77000L)
+  for (b in seq_len(M)) {
+    elapsed <- proc.time()[3]-t0
+    if (b>planned || elapsed>=budget ||
+        (b>1L && is.finite(first_seconds) && elapsed+first_seconds>budget)) {
+      stopped <- TRUE; break
+    }
+    rb0 <- proc.time()[3]
+    ans <- tryCatch(with_local_seed(seed+b,{
+      # Sample whole PSUs WITHIN each design stratum, retaining outside-domain
+      # design rows and giving duplicate PSU draws distinct replicate IDs.
+      parts <- list(); source_ids <- character(); k <- 0L
+      for (h in unique(as.character(psus[[sv]]))) {
+        uu <- as.character(psus[[cv]][as.character(psus[[sv]])==h])
+        picks <- sample(uu,length(uu),replace=TRUE)
+        for (p in picks) {
+          k <- k+1L; z <- frame[as.character(frame[[cv]])==p,,drop=FALSE]
+          source_ids <- c(source_ids,as.character(z[[iv]]))
+          z[[iv]] <- paste0(as.character(z[[iv]]),"#",k)
+          z[[cv]] <- paste0(p,"#",k);parts[[k]] <- z
+        }
+      }
+      fb <- do.call(rbind,parts); rownames(fb) <- NULL
+      source_ix <- match(source_ids,ids); dom <- which(fb$.analysis_domain)
+      ix <- source_ix[dom]
+      if (anyNA(ix)) stop("Bootstrap domain IDs do not map to the completed fit.")
+      wb <- as.numeric(fb[[wv]][dom]); cb <- as.character(fb[[cv]][dom])
+      hb <- as.character(fb[[sv]][dom]); ib <- as.character(fb[[iv]][dom])
+      Ab <- stats::rbinom(length(ix),1L,gdgp[ix])
+      Sb <- stats::rbinom(length(ix),1L,ifelse(Ab==1L,s1[ix],s0[ix]))
+      Rb <- stats::rbinom(length(ix),1L,ifelse(Ab==1L,r1[ix],r0[ix]))
+      qa <- ifelse(Ab==1L,q1[ix],q0[ix])
+      # Exact conditional mean; no residual addition or post-generation clip.
+      hs <- if (identical(tmle_fit$outcome_type,"binary"))
+        stats::rbinom(length(ix),1L,qa) else {
+          z <- qa; mid <- qa>0 & qa<1
+          z[mid] <- stats::rbeta(sum(mid),qa[mid]*phi,(1-qa[mid])*phi); z
+        }
+      known_y <- if (assigned_c>0) assigned_c*stats::rbinom(length(ix),1L,
+                    pmin(1,pmax(0,ifelse(Ab==1L,k1[ix],k0[ix])/assigned_c))) else rep(0,length(ix))
+      yy <- ifelse(Sb==0L,known_y,lo+rg*hs)
+      db <- as.integer(Sb==0L|Rb==1L); yy[db==0L] <- NA_real_
+      folds <- tmle_fit$outer_fold[ix]; gr <- rep(NA_real_,length(ix))
+      for (v in sort(unique(folds))) {
+        tr <- which(folds!=v); te <- which(folds==v)
+        if (length(unique(Ab[tr]))<2L) stop("Bootstrap training fold lacks treatment support.")
+        Wb <- designs[[v]]$W[ix,,drop=FALSE]
+        .SL_RUNTIME_ENV$h1fs_processed_columns <- designs[[v]]$protected_columns
+        .SL_RUNTIME_ENV$forced_processed_columns <- designs[[v]]$forced_columns   
+        .SL_RUNTIME_ENV$forced_raw_vars <- get_mandatory_W(cfg)
+        vr <- build_cluster_valid_rows(cb[tr],Ab[tr],cfg$final_tmle$internal_superlearner_folds,
+                                       seed+b+v*100L,weights=wb[tr],delta=rep(1L,length(tr)),
+                                       balance_on_weights=isTRUE(cfg$final_tmle$internal_fold_balance_on_weights),
+                                       fold_control=fold_control_from_cfg(cfg,"internal"))
+        gf <- with_sl_glmnet_context("g",seed+b+v*1000L,
+                                     cfg$learners$glmnet$internal_folds,
+                                     SuperLearner::SuperLearner(Y=Ab[tr],X=Wb[tr,,drop=FALSE],newX=Wb[te,,drop=FALSE],
+                                                                family=stats::binomial(),SL.library=lib,method=binary_sl_method(cfg),obsWeights=wb[tr],id=cb[tr],
+                                                                cvControl=list(V=length(vr),validRows=vr,stratifyCV=FALSE,shuffle=FALSE),
+                                                                control=list(saveFitLibrary=TRUE,saveCVFitLibrary=FALSE),verbose=FALSE))
+        assert_superlearner_fit(gf,lib,"bootstrap_g",v,length(te))
+        pred <- as.numeric(gf$SL.predict)
+        if (isTRUE(cfg$analysis$calibrate_g)) pred <- calibrate_outer_predictions(
+          gf,Ab[tr],wb[tr],pred,cfg$analysis$g_calibration_method,v,"g",
+          bounds=c(cfg$final_tmle$g_lower,cfg$final_tmle$g_upper),
+          candidates=cfg$analysis$g_calibration_candidates %||% c("identity","platt"))$prediction
+        gr[te] <- pred
+      }
+      if (any(!is.finite(gr))) stop("Bootstrap outer-held-out g predictions are incomplete.")
+      res <- list()
+      for (qs in c("Q_correct","Q_misspecified")) for (f in floors) {
+        tq1 <- if (qs=="Q_correct") q1[ix] else rep(.5,length(ix))
+        tq0 <- if (qs=="Q_correct") q0[ix] else rep(.5,length(ix))
+        gg <- pmin(pmax(gr,f),cfg$final_tmle$g_upper)
+        z <- target_composite_means(Ab,Sb,db,yy,wb,gg,r1[ix],r0[ix],
+                                    tq1,tq0,s1[ix],s0[ix],lo,rg,cfg,"att",known1=k1[ix],known0=k0[ix])
+        inf <- cluster_inference_from_eif(z$D,wb,cb,z$estimate,strata=hb,
+                                          design_frame=fb,domain_ids=ib,id_var=iv,cluster_var=cv,strata_var=sv,weight_var=wv)
+        res[[length(res)+1L]] <- data.frame(replicate=b,q_specification=qs,g_floor=f,
+                                            g_upper=cfg$final_tmle$g_upper,estimate=z$estimate,se=inf$se,
+                                            ci_lower=inf$ci[1L],ci_upper=inf$ci[2L],
+                                            covers_truth=truth>=inf$ci[1L] & truth<=inf$ci[2L],
+                                            frac_g_clipped=mean(abs(gg-gr)>1e-12),stringsAsFactors=FALSE)
+      }
+      do.call(rbind,res)
+    }),error=function(e)e)
+    seconds <- proc.time()[3]-rb0
+    if (b==1L) {
+      first_seconds <- seconds
+      planned <- min(M,max(1L,as.integer(floor(budget/max(seconds,.01)))))
+      msg(sprintf("  [bootstrap] First replicate %.1fs; planned maximum %d; soft budget %.0fs.",
+                  seconds,planned,budget),cfg=cfg)
+    }
+    if (inherits(ans,"error")) errors[[length(errors)+1L]] <- data.frame(
+      replicate=b,error=conditionMessage(ans),elapsed_seconds=seconds,stringsAsFactors=FALSE)
+    else rows[[length(rows)+1L]] <- ans
+    atomic_save_rds(list(replicates=if(length(rows)) do.call(rbind,rows) else NULL,
+                         errors=if(length(errors)) do.call(rbind,errors) else NULL,true_att=truth,
+                         replicates_planned=planned,first_replicate_seconds=first_seconds),progress,overwrite=TRUE)
+  }
+  if (!length(rows)) stop("Bootstrap produced no usable replicates; failure details saved in ",progress,call.=FALSE)
+  detail <- do.call(rbind,rows);done <- length(rows)
+  summary <- do.call(rbind,lapply(split(detail,list(detail$q_specification,detail$g_floor),drop=TRUE),function(z) {
+    bias <- mean(z$estimate)-truth; variance <- stats::var(z$estimate); coverage <- mean(z$covers_truth)
+    data.frame(q_specification=z$q_specification[1L],g_floor=z$g_floor[1L],true_att=truth,
+               n_replicates=nrow(z),mean_estimate=mean(z$estimate),bias=bias,variance=variance,
+               mse=bias^2+variance,empirical_sd=sqrt(variance),mean_estimated_se=mean(z$se),
+               ci_coverage=coverage,coverage_monte_carlo_se=sqrt(coverage*(1-coverage)/nrow(z)),
+               mean_frac_g_clipped=mean(z$frac_g_clipped),stringsAsFactors=FALSE)
+  }))
+  summary$replicates_requested <- M;summary$replicates_planned_after_timing <- planned
+  summary$replicates_completed <- done;summary$replicates_failed <- length(errors)
+  summary$elapsed_seconds <- proc.time()[3]-t0;summary$first_replicate_seconds <- first_seconds
+  summary$stopped_on_time_budget <- stopped;summary$budget_type <- "soft_between_replicates"
+  summary$low_replicate_warning <- done<50L
+  summary$design_scope <- "REGION_stratified_PSU_resampling_full_WaveI_domain_variance"
+  summary$estimator_scope <- "outer_crossfit_g_and_calibration;original_fold_screening_recipes_fixed"
+  summary$nuisances_held_fixed <- "response_dependent_Q_known_status_contribution_response_and_realized_outcome_cap"
+  summary$interpretation <- "conditional_fitted_DGP_diagnostic_not_actual_data_coverage_validation"
+  summary$outcome_generator <- if (identical(tmle_fit$outcome_type,"binary")) "Bernoulli" else paste0("bounded_beta_precision_",phi)
+  if (done<50L) warning("Fewer than 50 usable bootstrap replicates; coverage is highly imprecise.",call.=FALSE)
+  list(summary=summary,replicates=detail,errors=if(length(errors)) do.call(rbind,errors) else data.frame())
+}
+
+run_saved_positivity_diagnostic <- function(checkpoint_path,max_seconds=5400,replicates=200L) {
+  z <- restore_completed_fit(checkpoint_path)
+  cfg <- z$cfg
+  cfg$diagnostics$enable_bootstrap_positivity_diagnostic <- TRUE
+  cfg$diagnostics$bootstrap_positivity_max_seconds <- max_seconds
+  cfg$diagnostics$bootstrap_positivity_replicates <- as.integer(replicates)
+  load_required_packages(cfg)
+  ans <- run_bootstrap_positivity_diagnostic(z$tmle_fit,cfg)
+  out <- file.path(cfg$global$output_dir,cfg$diagnostics$diagnostics_dir)
+  ensure_output_dir(out)
+  write_diag_csv(ans$summary,cfg,out,cfg$diagnostics$bootstrap_positivity_csv)
+  write_diag_csv(ans$replicates,cfg,out,cfg$diagnostics$bootstrap_positivity_replicate_csv)
+  if (nrow(ans$errors)) write_diag_csv(ans$errors,cfg,out,"bootstrap_errors.csv")
+  invisible(ans)
+}
+
+
 build_att_g_pi_clip_sensitivity <- function(tmle_fit, cfg) {
+  cfg <- adopt_fit_g_bound(cfg,tmle_fit)
   if (is.null(tmle_fit) || is.null(tmle_fit$att_components)) return(data.frame())
   rows <- list()
   if (isTRUE(cfg$diagnostics$att_g_pi_clip_include_configured %||% TRUE)) {
@@ -1469,6 +2903,23 @@ build_att_g_pi_clip_sensitivity <- function(tmle_fit, cfg) {
       cfg$final_tmle$pi_lower, cfg$final_tmle$pi_upper,
       "configured_primary_bounds")
   }
+  if (isTRUE(cfg$analysis$calibrate_g)) {
+    uncalibrated_g <- tmle_fit$att_components$gn_uncalibrated
+    if (length(uncalibrated_g) != length(tmle_fit$gn_raw) ||
+        any(!is.finite(uncalibrated_g)) ||
+        any(uncalibrated_g < 0 | uncalibrated_g > 1))
+      stop("Calibration comparison requires aligned uncalibrated g predictions.",
+           call. = FALSE)
+    uncalibrated_fit <- tmle_fit
+    uncalibrated_fit$gn_raw <- uncalibrated_g
+    rows[[length(rows) + 1L]] <- estimate_joint_att_under_clips(
+      uncalibrated_fit, cfg,
+      cfg$final_tmle$g_lower, cfg$final_tmle$g_upper,
+      cfg$final_tmle$pi_lower, cfg$final_tmle$pi_upper,
+      "uncalibrated_g_primary_bounds")
+    # Same Q, pi, rows, folds and bounds; targeting and EIF are recomputed.
+    # difference_from_primary_tmle is descriptive, not a test of the difference.
+  }
   floors <- sort(unique(as.numeric(cfg$diagnostics$att_g_pi_clip_sensitivity_floors %||%
                                      c(0.01, 0.025, 0.05))))
   for (f in floors) {
@@ -1476,7 +2927,70 @@ build_att_g_pi_clip_sensitivity <- function(tmle_fit, cfg) {
       tmle_fit, cfg, f, 1 - f, f, 1 - f,
       sprintf("symmetric_floor_%.3f", f))
   }
+  
+  pi_lo_fixed <- cfg$final_tmle$pi_lower
+  pi_hi_fixed <- cfg$final_tmle$pi_upper
+  g_only <- as.numeric(cfg$diagnostics$att_g_only_clip_floors %||% numeric(0))
+  g_only <- g_only[is.finite(g_only) & g_only > 0 & g_only < 0.5]
+  ss_bound <- NA_real_
+  n_for_bound <- NA_integer_
+  if (isTRUE(cfg$diagnostics$att_g_clip_include_sample_size_bound %||% TRUE)) {
+    # Gruber, Phillips, Lee & van der Laan (Am J Epidemiol 2022;191:1640-1651):
+    # lower bound c / (sqrt(n) * log(n)) with c = 5. With missing outcomes the
+    # paper directs that n be the number of OBSERVED outcomes.
+    n_obs_outcomes <- sum(as.integer(tmle_fit$att_components$delta_Y) == 1L)
+    cc <- as.numeric(cfg$diagnostics$att_g_clip_sample_size_constant %||% 5)
+    if (is.finite(n_obs_outcomes) && n_obs_outcomes > 2L && is.finite(cc) && cc > 0) {
+      n_for_bound <- as.integer(n_obs_outcomes)
+      ss_bound <- cc / (sqrt(n_obs_outcomes) * log(n_obs_outcomes))
+      if (is.finite(ss_bound) && ss_bound > 0 && ss_bound < 0.5)
+        g_only <- c(g_only, ss_bound)
+    }
+  }
+  g_only <- sort(unique(g_only))
+  for (f in g_only) {
+    lbl <- if (is.finite(ss_bound) && isTRUE(all.equal(f, ss_bound)))
+      sprintf("g_only_sample_size_bound_%.5f", f) else sprintf("g_only_floor_%.5f", f)
+    rows[[length(rows) + 1L]] <- estimate_joint_att_under_clips(
+      tmle_fit, cfg, f, cfg$final_tmle$g_upper, pi_lo_fixed, pi_hi_fixed, lbl)
+  }
+  
+  g_caps <- as.numeric(cfg$diagnostics$att_g_upper_clip_caps %||% numeric(0))
+  g_caps <- sort(unique(g_caps[is.finite(g_caps) & g_caps > 0.5 & g_caps < 1]))
+  for (u in g_caps) {
+    rows[[length(rows) + 1L]] <- estimate_joint_att_under_clips(
+      tmle_fit, cfg, cfg$final_tmle$g_lower, u, pi_lo_fixed, pi_hi_fixed,
+      sprintf("g_only_cap_%.3f", u))
+  }
+
+  alt_ok <- FALSE
+  {
+    a1 <- tmle_fit$pi_1W_alt_raw; a0 <- tmle_fit$pi_0W_alt_raw
+    aA <- tmle_fit$pi_AW_alt_raw
+    nref <- length(tmle_fit$pi_AW_raw)
+    alt_ok <- !is.null(a1) && !is.null(a0) && !is.null(aA) &&
+      length(a1) == nref && length(a0) == nref && length(aA) == nref &&
+      all(is.finite(a1)) && all(is.finite(a0)) && all(is.finite(aA)) &&
+      all(a1 > 0 & a1 <= 1) && all(a0 > 0 & a0 <= 1) && all(aA > 0 & aA <= 1)
+    if (alt_ok) {
+      alt_fit <- tmle_fit
+      alt_fit$pi_1W_raw <- a1; alt_fit$pi_0W_raw <- a0; alt_fit$pi_AW_raw <- aA
+      rows[[length(rows) + 1L]] <- estimate_joint_att_under_clips(
+        alt_fit, cfg, cfg$final_tmle$g_lower, cfg$final_tmle$g_upper,
+        pi_lo_fixed, pi_hi_fixed, "alt_pi_A_unpenalized_primary_bounds")
+    } else {
+      st <- tmle_fit$pi_alt_status
+      message("NOTE: alternate-pi ATT sensitivity unavailable (status: ",
+              if (is.null(st)) "absent" else paste(unique(st), collapse = "/"), ").")
+    }
+  }
+  
+  # Structural zeros are handled in the primary sequential estimator.
+  # No factual-row pi=1 override is a valid substitute for that model.
+  
   out <- do.call(rbind, rows)
+  out$g_clip_sample_size_bound <- ss_bound
+  out$g_clip_sample_size_bound_n_observed_outcomes <- n_for_bound
   # This sweep re-targets the joint ATT TMLE, so reconcile to the stored TMLE
   # component even if a separate sensitivity run chooses the one-step ATT as
   # its displayed headline.
@@ -1498,14 +3012,23 @@ build_att_g_pi_clip_sensitivity <- function(tmle_fit, cfg) {
 run_expanded_wave2_completion_diagnostic <- function(cfg, main_df, tmle_fit, w1_all) {
   status <- attr(main_df, "wave2_completion_status", exact = TRUE)
   if (is.null(status) || !is.data.frame(status) || is.null(w1_all) || !is.data.frame(w1_all)) return(NULL)
+  # the Wave I weight, as in build_wave2_completion_diagnostic().
+  cfg$analysis$weight_var <- cfg$analysis$attrition_weight_var %||% "GSWGT1"
   idv <- cfg$analysis$id_var; clv <- cfg$analysis$cluster_var; wv <- cfg$analysis$weight_var
   assert_required_columns(status, c(idv, "wave2_cesd_complete"), "Wave-II completion status")
   assert_required_columns(w1_all, c(idv, clv, wv), "Wave-I completion diagnostic source")
   m <- match(as.character(w1_all[[idv]]), as.character(status[[idv]])); keep <- !is.na(m)
   d <- w1_all[keep, , drop = FALSE]; complete <- as.integer(status$wave2_cesd_complete[m[keep]])
   if (anyNA(complete) || any(!complete %in% c(0L,1L))) stop("Invalid Wave-II completion indicator.", call.=FALSE)
-  selected <- unique(c(cfg$final_tmle$protected_W %||% character(0), unlist(tmle_fit$selected_by_fold %||% list(), use.names = FALSE)))
-  selected <- intersect(selected, get_candidate_vars(d, cfg))
+  d$MHSum_W1 <- score_wave1_cesd(d)
+  cfg$preprocessing$global_missing_dictionary[["MHSum_W1"]] <-
+    make_native_only_missing_rule(d$MHSum_W1,"MHSum_W1")
+  if (isTRUE(cfg$analysis$restrict_wave1_depressed)) {
+    keep <- is.finite(d$MHSum_W1) & d$MHSum_W1 >= (cfg$analysis$wave1_depression_cutpoint %||% 19)
+    d <- d[keep,,drop=FALSE]; complete <- complete[keep]
+  }
+  selected <- unique(c(resolve_protected_W(cfg), unlist(tmle_fit$selected_by_fold %||% list(), use.names = FALSE)))
+  selected <- setdiff(intersect(selected, get_candidate_vars(d, cfg)), "SurveyWeight_cov")   
   if (!length(selected)) {
     message("WARNING: Expanded Wave-II completion diagnostic found no protected or ever-selected Wave-I variables.")
     return(NULL)
@@ -1515,42 +3038,272 @@ run_expanded_wave2_completion_diagnostic <- function(cfg, main_df, tmle_fit, w1_
   bal <- make_balance_table(d, cfg, complete, w, "Wave2_CESD_complete_vs_incomplete_expanded", priority_vars = selected)
   pred <- rep(NA_real_, nrow(d))
   folds <- make_cluster_folds_balanced(as.character(d[[clv]]), complete, k=5L, seed=seed_for(cfg,808080L),
-    weights=w, delta=rep(1L,nrow(d)), balance_on_weights=isTRUE(cfg$final_tmle$internal_fold_balance_on_weights), max_attempts=500L)
+                                       weights=w, delta=rep(1L,nrow(d)), balance_on_weights=isTRUE(cfg$final_tmle$internal_fold_balance_on_weights), max_attempts=500L)
   for (v in sort(unique(folds))) {
     tr <- which(folds != v); te <- which(folds == v)
     raw_tr <- d[tr, selected, drop=FALSE]; raw_te <- d[te, selected, drop=FALSE]
     mr <- learn_final_missing_recipe(raw_tr, cfg$preprocessing)
     ptr <- apply_final_missing_recipe(raw_tr, mr, cfg$preprocessing); pte <- apply_final_missing_recipe(raw_te, mr, cfg$preprocessing)
     des <- build_grouped_design_train(ptr, cfg$final_preprocess, cfg$preprocessing,
-      hard_max_cols=max(2000L, cfg$final_tmle$hard_max_processed_columns %||% 450L), A=complete[tr],
-      protected_raw_vars=cfg$final_tmle$protected_W %||% character(0))
+                                      hard_max_cols=max(2000L, cfg$final_tmle$hard_max_processed_columns %||% 450L,
+                                        # the double lasso's union can exceed 2000 columns
+                                        if ((cfg$final_tmle$screen_mode %||% "cascade") != "cascade")
+                                          as.integer(cfg$final_tmle$double_lasso_max_columns %||% 50000L) + 1000L else 0L), A=complete[tr],
+                                      protected_raw_vars=resolve_protected_W(cfg))
     xtr <- des$X; xte <- apply_preprocess_recipe(pte, des$recipes)
     miss <- setdiff(colnames(xtr), colnames(xte)); extra <- setdiff(colnames(xte), colnames(xtr))
     if (length(miss)) xte <- cbind(xte, matrix(0,nrow(xte),length(miss),dimnames=list(NULL,miss)))
     if (length(extra)) xte <- xte[,!colnames(xte)%in%extra,drop=FALSE]
     xte <- xte[,colnames(xtr),drop=FALSE]
     intfold <- make_cluster_folds_balanced(as.character(d[[clv]][tr]), complete[tr], k=3L, seed=seed_for(cfg,808080L+v),
-      weights=w[tr], delta=rep(1L,length(tr)), balance_on_weights=isTRUE(cfg$final_tmle$internal_fold_balance_on_weights), max_attempts=500L)
-    fit <- glmnet::cv.glmnet(x=if(requireNamespace("Matrix",quietly=TRUE)) Matrix::Matrix(xtr,sparse=TRUE) else xtr,
-      y=complete[tr], family="binomial", alpha=cfg$learners$glmnet$alpha %||% 0.5,
-      nlambda=cfg$learners$glmnet$nlambda %||% 100L, weights=w[tr], foldid=intfold,
-      standardize=isTRUE(cfg$learners$glmnet$standardize %||% TRUE), maxit=cfg$learners$glmnet$maxit %||% 100000L)
+                                           weights=w[tr], delta=rep(1L,length(tr)), balance_on_weights=isTRUE(cfg$final_tmle$internal_fold_balance_on_weights), max_attempts=500L)
+    fit <- policy_cv_glmnet(cfg,"completion_binary",newx=xte,x=if(requireNamespace("Matrix",quietly=TRUE)) Matrix::Matrix(xtr,sparse=TRUE) else xtr,
+                             y=complete[tr], family="binomial", alpha=cfg$learners$glmnet$alpha %||% 0.5,
+                             nlambda=100L, weights=w[tr], foldid=intfold,   
+                             standardize=isTRUE(cfg$learners$glmnet$standardize %||% TRUE), maxit=cfg$learners$glmnet$maxit %||% 100000L)
     pred[te] <- as.numeric(predict(fit,newx=xte,s=fit$lambda.min,type="response"))
   }
   if (any(!is.finite(pred))) stop("Wave-II completion model produced invalid held-out predictions.",call.=FALSE)
   wn <- normalize_positive_weights(w,length(w),"Wave-II completion model weights"); pc <- pmin(pmax(pred,1e-12),1-1e-12)
   model <- data.frame(n=nrow(d), n_complete=sum(complete==1L), n_incomplete=sum(complete==0L),
-    weighted_completion_rate=sum(wn*complete)/sum(wn), cross_fitted_weighted_auc=weighted_auc_tie_corrected(complete,pred,wn),
-    cross_fitted_weighted_brier=sum(wn*(complete-pred)^2)/sum(wn),
-    cross_fitted_weighted_logloss=-sum(wn*(complete*log(pc)+(1-complete)*log(1-pc)))/sum(wn),
-    prediction_min=min(pred), prediction_p01=as.numeric(quantile(pred,.01,names=FALSE,type=8)), prediction_median=median(pred),
-    prediction_p99=as.numeric(quantile(pred,.99,names=FALSE,type=8)), prediction_max=max(pred), n_predictors_raw=length(selected), stringsAsFactors=FALSE)
+                      weighted_completion_rate=sum(wn*complete)/sum(wn), cross_fitted_weighted_auc=weighted_auc_tie_corrected(complete,pred,wn),
+                      cross_fitted_weighted_brier=sum(wn*(complete-pred)^2)/sum(wn),
+                      cross_fitted_weighted_logloss=-sum(wn*(complete*log(pc)+(1-complete)*log(1-pc)))/sum(wn),
+                      prediction_min=min(pred), prediction_p01=as.numeric(quantile(pred,.01,names=FALSE,type=8)), prediction_median=median(pred),
+                      prediction_p99=as.numeric(quantile(pred,.99,names=FALSE,type=8)), prediction_max=max(pred), n_predictors_raw=length(selected),
+                      predictor_selection = "protected_plus_prior_causal_screen_union",
+                      validation_scope = "fold_held_out_fits; predictor_selection_not_nested_in_completion_folds",
+                      stringsAsFactors=FALSE)
   list(balance=bal, model=model)
+}
+
+# These are inner-held-out BASE-learner scores mixed using the outer-training
+# SL coefficients. The mixture/calibrator never uses outer-validation labels.
+capture_calibration_training <- function(fit, y, w, ids, psu, fold, constant=NULL) {
+  n <- length(y)
+  if (!is.null(constant)) {
+    score <- rep(constant, n)
+    status <- "deterministic"
+  } else if (is.null(fit)) {
+    return(list(status="nuisance_fit_unavailable", fold=fold))
+  } else {
+    Z <- as.matrix(fit$Z); beta <- as.numeric(fit$coef)
+    if (nrow(Z)!=n || ncol(Z)!=length(beta) || any(!is.finite(Z)) ||
+        any(!is.finite(beta)) || any(beta < -1e-10) || abs(sum(beta)-1)>1e-6)
+      stop("Cannot archive invalid inner-held-out calibration scores.", call.=FALSE)
+    pred_rule <- if (is.list(fit$method)) fit$method$computePred else NULL
+    raw <- if (is.function(pred_rule)) pred_rule(Z, beta, control = fit$control) else Z %*% beta
+    score <- pmin(pmax(as.numeric(raw),0),1)
+    status <- "inner_base_predictions_outer_training_mixture"
+  }
+  stopifnot(length(w)==n, length(ids)==n, length(psu)==n,
+            !anyNA(ids), !anyDuplicated(ids), all(y %in% 0:1),
+            all(is.finite(w) & w>0), all(is.finite(score)))
+  list(status=status, fold=fold,
+    data=data.frame(respondent_id=as.character(ids), psu=as.character(psu),
+      score=score, label=as.integer(y), weight=as.numeric(w), stringsAsFactors=FALSE))
+}
+
+# Linearization of a weighted ratio with fitted predictions held fixed.
+# Diagnostic SEs are descriptive: they do not include nuisance-training uncertainty.
+review_ratio_summary <- function(value, multiplier, fit, cfg) {
+  a <- fit$att_components; n <- length(a$A)
+  stopifnot(length(value)==n, length(multiplier)==n,
+            all(is.finite(multiplier) & multiplier>=0))
+  use <- multiplier>0
+  if (any(!is.finite(value[use]))) stop("Nonfinite diagnostic value on contributing rows.")
+  np <- length(unique(a$cluster[use])); nr <- sum(use)
+  ans <- list(estimate=NA_real_, se=NA_real_, n=nr, psus=np,
+              ess=if (nr) kish_eff_n(a$weights[use]*multiplier[use]) else 0,
+              se_status="no_support")
+  if (!nr) return(ans)
+  mu <- stats::weighted.mean(value[use], a$weights[use]*multiplier[use])
+  ans$estimate <- mu
+  if (nr<2L || np<2L) {ans$se_status <- "insufficient_rows_or_PSUs"; return(ans)}
+  D <- numeric(n)
+  D[use] <- multiplier[use]*(value[use]-mu)/stats::weighted.mean(multiplier,a$weights)
+  inf <- cluster_inference_from_eif(D=D, weights=a$weights, cluster=a$cluster,
+    estimate=mu, strata=a$strata, design_frame=fit$survey_design_frame,
+    domain_ids=fit$respondent_ids, id_var=cfg$analysis$id_var,
+    cluster_var=cfg$analysis$cluster_var, strata_var=cfg$analysis$strata_var,
+    weight_var=cfg$analysis$weight_var)
+  ans$se <- inf$se
+  ans$se_status <- if (is.finite(inf$se) && inf$se>0) "fixed_fit_design_linearization" else "degenerate_empirical_variance"
+  if (!is.finite(inf$se) || inf$se<=0) ans$se <- NA_real_
+  ans
+}
+
+build_calibration_region_diagnostic <- function(fit, cfg) {
+  a <- fit$att_components; n <- length(a$A)
+  stopifnot(length(a$gn_raw)==n, all(is.finite(a$gn_raw)))
+  # Fixed, overlapping thresholds; not selected using the observed losses.
+  region_g <- fit$calibration_region_reference_g %||% a$gn_raw
+  stopifnot(length(region_g)==n,all(is.finite(region_g)))
+  regions <- list(all=rep(TRUE,n), g_above_0.3=region_g>.3,
+                  g_above_0.5=region_g>.5, g_above_0.7=region_g>.7)
+  bins <- cut(region_g, breaks=seq(0,1,.1), include.lowest=TRUE)
+  for (lev in levels(bins)) regions[[paste0("g_bin_",lev)]] <- bins==lev
+  ll <- function(y,p) {p <- pmin(pmax(p,1e-12),1-1e-12); -(y*log(p)+(1-y)*log1p(-p))}
+  rows <- list()
+  for (target in c("g","pi")) {
+    y <- if (target=="g") a$A else a$delta_Y
+    u <- if (target=="g") a$gn_uncalibrated else a$pi_AW_uncalibrated
+    p <- if (target=="g") a$gn_raw else a$pi_AW_raw
+    stopifnot(length(u)==n, length(p)==n, all(is.finite(u)), all(is.finite(p)))
+    domain <- if (target=="g") rep(TRUE,n) else (a$eligibility %||% as.integer(!a$structural_zero))==1L
+    for (reg in names(regions)) {
+      use <- regions[[reg]] & domain
+      for (metric in c("logloss","brier")) {
+        lu <- if (metric=="logloss") ll(y,u) else (y-u)^2
+        lp <- if (metric=="logloss") ll(y,p) else (y-p)^2
+        z <- review_ratio_summary(lu-lp, as.numeric(use), fit,cfg)
+        rows[[length(rows)+1L]] <- data.frame(target=target, region=reg, metric=metric,
+          n=z$n, n_treated=sum(use & a$A==1), n_controls=sum(use & a$A==0),
+          contributing_psus=z$psus, survey_weight_ess=z$ess,
+          identity_loss=if(any(use)) stats::weighted.mean(lu[use],a$weights[use]) else NA_real_,
+          active_loss=if(any(use)) stats::weighted.mean(lp[use],a$weights[use]) else NA_real_,
+          identity_minus_active=z$estimate, paired_design_se=z$se, se_status=z$se_status,
+          region_definition=if (is.null(fit$calibration_region_reference_g)) "active_preclip_g; thresholds overlap; bins disjoint" else "fixed_primary_preclip_g; same regions across calibrators",
+          interpretation="positive gain favors active predictions; descriptive fixed-fit comparison, not causal bias",
+          stringsAsFactors=FALSE)
+      }
+    }
+  }
+  do.call(rbind,rows)
+}
+
+build_baseline_residual_diagnostic <- function(fit, cfg) {
+  d <- fit$review_data; a <- fit$att_components
+  if (is.null(d)) stop("Checkpoint lacks baseline review data; requires the revised fit.")
+  stopifnot(identical(as.character(d[[cfg$analysis$id_var]]),as.character(fit$respondent_ids)))
+  err <- a$Y_bounded_orig-(fit$Qeligible0W*fit$y_range+fit$y_lower)
+  stopifnot(length(err)==nrow(d))
+  keep <- a$A==0 & (a$eligibility %||% as.integer(!a$structural_zero))==1L & a$delta_Y==1
+  tc <- a$weights*(a$A==1)
+  cw <- a$weights*(a$A==0)*a$gn/(1-a$gn)
+  requested <- cfg$diagnostics$baseline_residual_variables
+  rows <- list()
+  for (v in requested) {
+    if (!v %in% names(d)) {
+      rows[[length(rows)+1L]] <- data.frame(variable=v, level=NA_character_, status="variable_absent",
+        n_treated=NA_integer_, n_controls=NA_integer_, n_observed_controls=NA_integer_,
+        observed_control_psus=NA_integer_, observed_control_ess=NA_real_,
+        treated_share=NA_real_, att_weighted_control_share=NA_real_,
+        error=NA_real_, se=NA_real_, se_status="not_evaluated", stringsAsFactors=FALSE)
+      next
+    }
+    rule <- get_missing_rule(d[[v]],cfg$preprocessing,v)
+    masks <- missing_masks_from_rule(d[[v]],rule)
+    x <- as.character(d[[v]])
+    x[masks$general] <- "Missing"
+    x[masks$skip] <- "Legitimate_skip"
+    stopifnot(!anyNA(x))
+    for (lev in sort(unique(x))) {
+      member <- x==lev
+      h <- as.numeric(keep & member)/a$pi_AW
+      z <- review_ratio_summary(err,h,fit,cfg)
+      rows[[length(rows)+1L]] <- data.frame(variable=v, level=lev, status="evaluated",
+        n_treated=sum(member & a$A==1), n_controls=sum(member & a$A==0),
+        n_observed_controls=z$n, observed_control_psus=z$psus, observed_control_ess=z$ess,
+        treated_share=sum(tc[member])/sum(tc), att_weighted_control_share=sum(cw[member])/sum(cw),
+        error=z$estimate, se=z$se, se_status=z$se_status, stringsAsFactors=FALSE)
+    }
+  }
+  if (!length(rows)) return(data.frame())
+  out <- do.call(rbind,rows)
+  out$interpretation <- "Exploratory eligible-Q0 residual: observed minus predicted; IPCW observed controls; fixed-fit SE; not ATT bias or a variable-selection rule"
+  out
+}
+
+build_status_exposure_diagnostic <- function(fit, cfg) {
+  d <- fit$status_records
+  if (is.null(d) || !nrow(d)) return(data.frame(status="status_recoding_inactive"))
+  a <- fit$att_components
+  j <- match(fit$respondent_ids,as.character(d[[cfg$analysis$id_var]]))
+  stopifnot(!anyNA(j),!anyDuplicated(d[[cfg$analysis$id_var]]))
+  d <- d[j,,drop=FALSE]
+  rows <- list()
+  for (arm in 0:1) for (reason in unique(d$reason)) {
+    ii <- a$A==arm & d$reason==reason
+    if (!any(ii)) next
+    rows[[length(rows)+1L]] <- data.frame(exposure=arm, reason=reason,
+      n=sum(ii), weighted_arm_fraction=sum(a$weights[ii])/sum(a$weights[a$A==arm]),
+      verified_status_zeros=sum(d$status_zero[ii]==1),
+      interview_reference_n=sum(d$reference_period[ii]=="Wave_IV_interview"),
+      disposition_reference_n=sum(d$reference_period[ii]=="Wave_IV_final_field_disposition"),
+      military_response_conflicts=sum(d$military_response_conflict[ii] %in% TRUE),
+      missing_to_zero=sum(!is.finite(d$outcome_before[ii]) & is.finite(d$outcome_after[ii]) & d$outcome_after[ii]==0),
+      nonzero_to_zero=sum(is.finite(d$outcome_before[ii]) & d$outcome_before[ii]!=0 & is.finite(d$outcome_after[ii]) & d$outcome_after[ii]==0),
+      nonzero_to_missing=sum(is.finite(d$outcome_before[ii]) & d$outcome_before[ii]!=0 & !is.finite(d$outcome_after[ii])),
+      outcome_still_missing=sum(!is.finite(d$outcome_after[ii])), stringsAsFactors=FALSE)
+  }
+  do.call(rbind,rows)
+}
+
+# Same held-out reference score under both sets of ATT odds weights.
+build_calibration_prognostic_comparison <- function(fit,cfg) {
+  cfg <- adopt_fit_g_bound(cfg,fit)
+
+  ac <- fit$att_components
+  stopifnot(length(ac$gn_uncalibrated)==length(ac$A),all(is.finite(ac$gn_uncalibrated)))
+  active <- build_prognostic_score_balance(fit,cfg)
+  identity <- fit
+  identity$att_components$gn <- pmin(pmax(ac$gn_uncalibrated,
+    cfg$final_tmle$g_lower),cfg$final_tmle$g_upper)
+  raw <- build_prognostic_score_balance(identity,cfg)
+  active$weight_specification <- "active_g"
+  raw$weight_specification <- "identity_g_same_bounds"
+  rbind(active,raw)
+}
+
+# Optional offline g calibration comparison. No Q/g/pi learner is refitted.
+# Fits each map on its saved OUTER-training scores, then retargets held-out g.
+# Returns a comparison; never replaces the primary fit or selects by p-value.
+retarget_saved_g_calibration <- function(checkpoint_path, method=c("platt","isotonic","identity")) {
+  method <- match.arg(method)
+  ans <- retarget_saved_calibration(checkpoint_path,g_method=method)
+  ans$scenario <- paste0("saved_g_",method)
+  ans
+}
+
+# Run the new descriptive checks again from the completed fit, if necessary.
+# A diagnostic failure does not discard the other outputs or request a refit.
+run_saved_review_diagnostics <- function(checkpoint_path, output_dir=NULL) {
+  z <- restore_completed_fit(checkpoint_path); cc <- z$cfg
+  if (is.null(output_dir)) output_dir <- file.path(dirname(checkpoint_path),"review")
+  ensure_output_dir(output_dir)
+  jobs <- list(cal_region=build_calibration_region_diagnostic,
+    base_resid=build_baseline_residual_diagnostic,
+    status_by_A=build_status_exposure_diagnostic,
+    cal_prog=build_calibration_prognostic_comparison,
+    cal_prog_all=build_all_calibration_prognostic,
+    joint_resid=build_joint_baseline_residual,
+    cal_compare=build_offline_calibration_comparison,
+    cal_losses=build_offline_calibration_losses,
+    q_compare=build_broad_Q_comparison,
+    q_validate=build_broad_Q_validation,
+      q_resid_cmp=build_residual_Q_comparison,
+      q_resid_val=build_residual_Q_validation,
+      q_resid_sel=build_residual_Q_selection,
+      q_resid_fit=build_residual_Q_fit_log,
+    mnar_points=build_att_mnar_point_thresholds,
+    mnar_two_part=build_att_mnar_two_part)
+  status <- lapply(names(jobs),function(nm) {
+    tryCatch({ans <- jobs[[nm]](z$tmle_fit,cc)
+      utils::write.csv(suppress_small_counts(ans, review_person_count_columns(nm), cc),
+                       file.path(output_dir,paste0(nm,".csv")),row.names=FALSE)
+      data.frame(diagnostic=nm,status=if (diagnostic_returned_disabled(ans)) "skipped_disabled" else "success",error="")},
+      error=function(e) data.frame(diagnostic=nm,status="error",error=conditionMessage(e)))
+  })
+  status <- do.call(rbind,status)
+  utils::write.csv(status,file.path(output_dir,"review_status.csv"),row.names=FALSE)
+  print(status); invisible(status)
 }
 
 run_peer_review_diagnostics <- function(cfg, main_df, prescreen_results = NULL,
                                         tmle_fit = NULL, raw_w1_rows = NULL,
                                         w1_all = NULL) {
+  if (!is.null(tmle_fit)) cfg <- adopt_fit_g_bound(cfg,tmle_fit)
   if (is.null(cfg$preprocessing$global_missing_dictionary) ||
       !length(cfg$preprocessing$global_missing_dictionary)) {
     cfg$preprocessing$global_missing_dictionary <-
@@ -1567,7 +3320,7 @@ run_peer_review_diagnostics <- function(cfg, main_df, prescreen_results = NULL,
   out_dir <- file.path(cfg$global$output_dir, cfg$diagnostics$diagnostics_dir)
   ensure_output_dir(out_dir)
   msg(sprintf("  [diag] Output directory: %s", out_dir), cfg = cfg)
-
+  
   optional_status_rows <- list()
   balance_scan_timing_rows <- list()
   run_optional <- function(label, fun) {
@@ -1586,23 +3339,52 @@ run_peer_review_diagnostics <- function(cfg, main_df, prescreen_results = NULL,
         stringsAsFactors = FALSE)
     invisible(NULL)
   }
-
+  
   A <- normalize_binary_var(main_df[[cfg$analysis$exposure_var]], cfg$analysis$exposure_var)
   delta_Y <- as.integer(!is.na(main_df[[cfg$analysis$outcome_var]]))
   w <- as.numeric(main_df[[cfg$analysis$weight_var]])
   w[!is.finite(w) | w <= 0] <- NA_real_
-
+  
   # Targeted missing-code audit and raw-dollar tail/cap audit are descriptive
   # safeguards only; neither changes the analysis data or estimator.
   miss_audit <- build_targeted_missing_code_audit(main_df, cfg, tmle_fit)
   if (nrow(miss_audit) > 0L && isTRUE(cfg$diagnostics$save_csvs))
     write_diag_csv(miss_audit, cfg, out_dir,
-      cfg$diagnostics$missing_code_audit_csv %||% "targeted_missing_code_audit.csv")
+                   cfg$diagnostics$missing_code_audit_csv %||% "targeted_missing_code_audit.csv")
   tail_audit <- build_earnings_tail_cap_audit(main_df, cfg, tmle_fit, A, w)
   if (nrow(tail_audit) > 0L && isTRUE(cfg$diagnostics$save_csvs))
     write_diag_csv(tail_audit, cfg, out_dir,
-      cfg$diagnostics$earnings_tail_audit_csv %||% "earnings_tail_cap_audit.csv")
+                   cfg$diagnostics$earnings_tail_audit_csv %||% "earnings_tail_cap_audit.csv")
   cluster <- as.character(main_df[[cfg$analysis$cluster_var]])
+  
+  if (!is.null(tmle_fit) && isTRUE(cfg$diagnostics$enable_checkpoint_review)) {
+    review_jobs <- list(cal_region=build_calibration_region_diagnostic,
+      base_resid=build_baseline_residual_diagnostic,
+      status_by_A=build_status_exposure_diagnostic,
+      cal_prog=build_calibration_prognostic_comparison,
+      cal_prog_all=build_all_calibration_prognostic,
+      joint_resid=build_joint_baseline_residual,
+      cal_compare=build_offline_calibration_comparison,
+      cal_losses=build_offline_calibration_losses,
+      q_compare=build_broad_Q_comparison,
+      q_validate=build_broad_Q_validation,
+      q_resid_cmp=build_residual_Q_comparison,
+      q_resid_val=build_residual_Q_validation,
+      q_resid_sel=build_residual_Q_selection,
+      q_resid_fit=build_residual_Q_fit_log,
+      mnar_points=build_att_mnar_point_thresholds,
+    mnar_two_part=build_att_mnar_two_part)
+    for (nm in names(review_jobs)) local({
+      name <- nm; fun <- review_jobs[[nm]]
+      run_optional(paste0("checkpoint review: ",name),function() {
+        ans <- fun(tmle_fit,cfg)
+        if (isTRUE(cfg$diagnostics$save_csvs))
+          write_diag_csv(suppress_small_counts(ans, review_person_count_columns(name), cfg),
+                         cfg,out_dir,paste0(name,".csv"))
+        ans
+      })
+    })
+  }
 
   # ---- Sample flow summary -----------------------------------------------
   msg("  [diag] Building sample-flow summary...", cfg = cfg)
@@ -1616,12 +3398,23 @@ run_peer_review_diagnostics <- function(cfg, main_df, prescreen_results = NULL,
     write_diag_csv(sample_flow, cfg, out_dir, "sample_flow.csv")
   if (!is.null(tmle_fit) && !is.null(tmle_fit$att_components)) {
     ac_audit <- tmle_fit$att_components
-    capped <- is.finite(ac_audit$Y_raw) & ac_audit$Y_raw > ac_audit$y_upper
-    mort_cfg <- cfg$mortality_sensitivity %||% list()
-    interview_var <- mort_cfg$interview_year_var %||% "IYEAR4"
-    interview_year <- if (interview_var %in% names(main_df))
+    cap_input <- if (identical(cfg$outcome$family,"HoursWorked"))
+      ac_audit$hours_uncapped else ac_audit$Y_raw
+    cap_available <- length(cap_input)==length(ac_audit$A)
+    capped <- if (cap_available) is.finite(cap_input) &
+      cap_input>ac_audit$y_upper & ac_audit$delta_Y==1L & !ac_audit$structural_zero else
+      rep(NA,length(ac_audit$A))
+    mort_cfg <- if (mortality_enabled_for_wave(cfg, cfg$outcome$current_wave))
+      resolve_mortality_spec(cfg, cfg$outcome$current_wave) else list(enabled = FALSE)
+    interview_var <- mort_cfg$interview_year_var %||% NULL
+    interview_month_var <- mort_cfg$interview_month_var %||% NULL
+    timing_status_var <- mort_cfg$timing_status_var %||% NULL
+    interview_year <- if (!is.null(interview_var) && interview_var %in% names(main_df))
       suppressWarnings(as.integer(main_df[[interview_var]])) else
-      rep(NA_integer_, nrow(main_df))
+        rep(NA_integer_, nrow(main_df))
+    interview_month <- if (!is.null(interview_month_var) && interview_month_var %in% names(main_df))
+      suppressWarnings(as.integer(main_df[[interview_month_var]])) else
+        rep(NA_integer_, nrow(main_df))
     compact_year_counts <- function(x) {
       tab <- table(x[is.finite(x)], useNA = "no")
       if (!length(tab)) return(NA_character_)
@@ -1641,6 +3434,7 @@ run_peer_review_diagnostics <- function(cfg, main_df, prescreen_results = NULL,
       valid_zero_exact_n = flow$valid_zero_exact_final %||% NA_integer_,
       cap_probability = tmle_fit$result$cap_probability[1L],
       cap_value = ac_audit$y_upper,
+      cap_audit_available = cap_available,
       capped_total_n = sum(capped),
       capped_treated_n = sum(capped & A == 1L),
       capped_control_n = sum(capped & A == 0L),
@@ -1650,34 +3444,42 @@ run_peer_review_diagnostics <- function(cfg, main_df, prescreen_results = NULL,
       analytic_psu_n = length(unique(cluster)),
       full_design_psu_n = flow$full_design_psu %||% NA_integer_,
       strata_n = length(unique(main_df[[cfg$analysis$strata_var]])),
-      interview_year_variable = interview_var,
+      interview_year_variable = interview_var %||% NA_character_,
+      interview_month_variable = interview_month_var %||% NA_character_,
       interview_year_observed_n = sum(is.finite(interview_year)),
+      interview_month_observed_n = sum(is.finite(interview_month)),
+      complete_interview_date_n = sum(is.finite(interview_year) & is.finite(interview_month)),
       interview_year_missing_n = sum(!is.finite(interview_year)),
+      interview_month_missing_n = sum(!is.finite(interview_month)),
       interview_year_counts = compact_year_counts(interview_year),
-      interview_year_role = "audit_only_never_used_for_mortality_classification",
+      mortality_timing_status_counts = if (!is.null(timing_status_var) &&
+                                           timing_status_var %in% names(main_df)) {
+        tab <- table(main_df[[timing_status_var]], useNA = "ifany")
+        paste(paste0(names(tab), "=", as.integer(tab)), collapse = ";")
+      } else NA_character_,
       mortality_classification_source = if (isTRUE(mort_cfg$enabled %||% FALSE))
-        mort_cfg$source_var %||% "NDIDD19Y" else NA_character_,
+        paste(mort_cfg$source_var %||% "NDIDD19Y",
+              mort_cfg$source_month_var %||% "NDIDD19M", sep = "+") else NA_character_,
       mortality_classification_window = if (isTRUE(mort_cfg$enabled %||% FALSE))
-        sprintf("%d-%d inclusive", as.integer(mort_cfg$death_year_start),
-                as.integer(mort_cfg$death_year_end)) else NA_character_,
+        mortality_timing_rule_text(mort_cfg) else NA_character_,
       mortality_death_with_interview_year_n = if (isTRUE(mort_cfg$enabled %||% FALSE) &&
-          mort_cfg$death_before_outcome_var %in% names(main_df))
+                                                  !is.null(interview_var) && mort_cfg$death_before_outcome_var %in% names(main_df))
         sum(main_df[[mort_cfg$death_before_outcome_var]] == 1L & is.finite(interview_year),
             na.rm = TRUE) else NA_integer_,
       mortality_death_without_interview_year_n = if (isTRUE(mort_cfg$enabled %||% FALSE) &&
-          mort_cfg$death_before_outcome_var %in% names(main_df))
+                                                     !is.null(interview_var) && mort_cfg$death_before_outcome_var %in% names(main_df))
         sum(main_df[[mort_cfg$death_before_outcome_var]] == 1L & !is.finite(interview_year),
             na.rm = TRUE) else NA_integer_,
       dollar_price_year = NA_integer_,
-      dollar_basis = mort_cfg$earnings_price_basis %||%
-        "nominal_past_year_dollars_no_inflation_adjustment",
-      inflation_adjustment_applied = FALSE,
+      dollar_basis = if (identical(cfg$outcome$family, "Compensation"))
+        "nominal_past_year_dollars_no_inflation_adjustment" else NA_character_,
+      inflation_adjustment_applied = if (identical(cfg$outcome$family, "Compensation")) FALSE else NA,
       stringsAsFactors = FALSE)
     if (isTRUE(cfg$diagnostics$save_csvs))
       write_diag_csv(analysis_audit, cfg, out_dir,
-        cfg$diagnostics$analysis_sample_audit_csv %||% "analysis_sample_audit.csv")
+                     cfg$diagnostics$analysis_sample_audit_csv %||% "analysis_sample_audit.csv")
   }
-
+  
   # ---- Effective sample size -----------------------------------------------
   ess_rows <- list(
     overall = data.frame(group = "overall", n = length(w), n_eff = kish_eff_n(w)),
@@ -1697,7 +3499,7 @@ run_peer_review_diagnostics <- function(cfg, main_df, prescreen_results = NULL,
   if (isTRUE(cfg$diagnostics$save_csvs)) {
     write_diag_csv(ess_df, cfg, out_dir, cfg$diagnostics$effective_sample_size_csv %||% "effective_sample_size.csv")
   }
-
+  
   # ---- Selection consistency -----------------------------------------------
   if (!is.null(tmle_fit)) {
     msg("  [diag] Aggregating cross-fold variable-selection consistency...", cfg = cfg)
@@ -1768,7 +3570,7 @@ run_peer_review_diagnostics <- function(cfg, main_df, prescreen_results = NULL,
                      cfg$diagnostics$fold_selection_stability_csv %||% "fold_selection_stability.csv")
     }
   }
-
+  
   # ---- Learner weights ------------------------------------------------------
   if (!is.null(tmle_fit) && !is.null(tmle_fit$sl_log)) {
     msg("  [diag] Summarizing SuperLearner meta-weights...", cfg = cfg)
@@ -1815,20 +3617,20 @@ run_peer_review_diagnostics <- function(cfg, main_df, prescreen_results = NULL,
       }))
       if (isTRUE(cfg$diagnostics$save_csvs)) {
         write_diag_csv(lr, cfg, out_dir,
-          cfg$diagnostics$learner_risk_long_csv %||% "learner_cv_risk_long.csv")
+                       cfg$diagnostics$learner_risk_long_csv %||% "learner_cv_risk_long.csv")
         write_diag_csv(lr_sum, cfg, out_dir,
-          cfg$diagnostics$learner_risk_summary_csv %||% "learner_cv_risk_summary.csv")
+                       cfg$diagnostics$learner_risk_summary_csv %||% "learner_cv_risk_summary.csv")
       }
     }
   }
-
+  
   if (!is.null(tmle_fit) && !is.null(tmle_fit$sl_log) && isTRUE(cfg$diagnostics$save_csvs)) {
     outer_validation <- make_outer_validation_summary(tmle_fit$sl_log, tmle_fit)
     if (nrow(outer_validation))
       write_diag_csv(outer_validation, cfg, out_dir,
-        cfg$diagnostics$nuisance_outer_validation_csv %||% "nuisance_outer_validation_summary.csv")
+                     cfg$diagnostics$nuisance_outer_validation_csv %||% "nuisance_outer_validation_summary.csv")
   }
-
+  
   # ---- Per-fold plug-in ATE diagnostics ------------------------------------
   if (!is.null(tmle_fit)) {
     folds <- sort(unique(tmle_fit$outer_fold))
@@ -1842,7 +3644,7 @@ run_peer_review_diagnostics <- function(cfg, main_df, prescreen_results = NULL,
       write_diag_csv(fold_ate, cfg, out_dir, cfg$diagnostics$per_fold_ate_csv %||% "per_fold_ate_diagnostics.csv")
     }
   }
-
+  
   # ---- ATT-specific diagnostics --------------------------------------------
   # All computed from the canonical per-row ATT components saved by the TMLE
   # routine (att_components), so every number is consistent with the headline
@@ -1855,14 +3657,14 @@ run_peer_review_diagnostics <- function(cfg, main_df, prescreen_results = NULL,
     Aa  <- ac$A; wn <- ac$w_norm; of <- ac$outer_fold; cl <- ac$cluster
     num <- Aa * ac$att_summand + ac$att_resid    # per-row numerator of psi_att
     den_all <- sum(wn * Aa)                        # denominator = weighted treated count
-
+    
     # Helper: one-step ATT on an arbitrary row-subset (logical or index vector).
     att_on_subset <- function(keep) {
       d <- sum(wn[keep] * Aa[keep])
       if (!is.finite(d) || d <= 0) return(NA_real_)
       sum(wn[keep] * num[keep]) / d
     }
-
+    
     # (1) Per-fold ATT diagnostics ------------------------------------------
     folds_a <- sort(unique(of))
     # for a binary outcome, log per-fold treated/control event counts
@@ -1890,8 +3692,8 @@ run_peer_review_diagnostics <- function(cfg, main_df, prescreen_results = NULL,
     }))
     if (isTRUE(cfg$diagnostics$save_csvs))
       write_diag_csv(att_per_fold, cfg, out_dir,
-        cfg$diagnostics$att_per_fold_csv %||% "att_per_fold_diagnostics.csv")
-
+                     cfg$diagnostics$att_per_fold_csv %||% "att_per_fold_diagnostics.csv")
+    
     # (2) Per-cluster ATT influence (all clusters) --------------------------
     # cl_eic_att[k] = sum over rows in cluster k of (w_norm * D_att); the ATT
     # SE is built from these. Report each cluster's contribution and its
@@ -1912,8 +3714,8 @@ run_peer_review_diagnostics <- function(cfg, main_df, prescreen_results = NULL,
     att_cl_all <- att_cl_all[order(-att_cl_all$abs_eic_contribution), , drop = FALSE]
     if (isTRUE(cfg$diagnostics$save_csvs))
       write_diag_csv(att_cl_all, cfg, out_dir,
-        cfg$diagnostics$att_cluster_influence_all_csv %||% "att_cluster_influence_all.csv")
-
+                     cfg$diagnostics$att_cluster_influence_all_csv %||% "att_cluster_influence_all.csv")
+    
     # (2b) Inference robustness diagnostics (finite-sample, no nuisance refit) ----
     # The primary interval is the REGION-stratified, PSUSCID-clustered,
     # with-replacement survey-design EIF interval saved by the estimator.
@@ -1931,10 +3733,10 @@ run_peer_review_diagnostics <- function(cfg, main_df, prescreen_results = NULL,
     se_loco <- if (Gj > 1L) sqrt((Gj - 1) / Gj * sum((lo - mean(lo))^2)) else NA_real_
     Bboot <- 2000L
     boot <- with_local_seed(seed_for(cfg, 424242L),
-      vapply(seq_len(Bboot), function(b) {
-        xi <- sample(c(-1, 1), G_cl, replace = TRUE)
-        ac$psi_att + sum(xi * Sg) / n_rows_att
-      }, numeric(1)))
+                            vapply(seq_len(Bboot), function(b) {
+                              xi <- sample(c(-1, 1), G_cl, replace = TRUE)
+                              ac$psi_att + sum(xi * Sg) / n_rows_att
+                            }, numeric(1)))
     se_boot <- stats::sd(boot)
     boot_ci <- stats::quantile(boot, c(0.025, 0.975), names = FALSE, type = 7)
     s2sorted <- sort(Sg^2, decreasing = TRUE)
@@ -1976,13 +3778,13 @@ run_peer_review_diagnostics <- function(cfg, main_df, prescreen_results = NULL,
       stringsAsFactors = FALSE)
     if (isTRUE(cfg$diagnostics$save_csvs))
       write_diag_csv(att_inf, cfg, out_dir, "att_inference_robustness.csv")
-
+    
     # (3) Top influential clusters ------------------------------------------
     top_k_show <- min(10L, nrow(att_cl_all))
     if (isTRUE(cfg$diagnostics$save_csvs))
       write_diag_csv(utils::head(att_cl_all, top_k_show), cfg, out_dir,
-        cfg$diagnostics$att_top_cluster_influence_csv %||% "top_att_cluster_influence.csv")
-
+                     cfg$diagnostics$att_top_cluster_influence_csv %||% "top_att_cluster_influence.csv")
+    
     # (4) Leave-top-k-clusters-out ATT --------------------------------------
     ranked_clusters <- att_cl_all$cluster   # already sorted by |contribution|
     kvec <- cfg$diagnostics$att_leaveout_top_k %||% c(1L, 3L, 5L)
@@ -2001,8 +3803,8 @@ run_peer_review_diagnostics <- function(cfg, main_df, prescreen_results = NULL,
     }))
     if (isTRUE(cfg$diagnostics$save_csvs))
       write_diag_csv(att_leaveout, cfg, out_dir,
-        cfg$diagnostics$att_cluster_influence_leaveout_csv %||% "att_cluster_influence_leaveout.csv")
-
+                     cfg$diagnostics$att_cluster_influence_leaveout_csv %||% "att_cluster_influence_leaveout.csv")
+    
     # (5) Estimator decomposition -------------------------------------------
     # psi_att = [ contrast_term + treated_resid_term - control_resid_term ] / den
     # where the three numerator pieces are the weighted sums. The control resid
@@ -2022,8 +3824,8 @@ run_peer_review_diagnostics <- function(cfg, main_df, prescreen_results = NULL,
       stringsAsFactors = FALSE)
     if (isTRUE(cfg$diagnostics$save_csvs))
       write_diag_csv(att_decomp, cfg, out_dir,
-        cfg$diagnostics$att_estimator_decomposition_csv %||% "att_estimator_decomposition.csv")
-
+                     cfg$diagnostics$att_estimator_decomposition_csv %||% "att_estimator_decomposition.csv")
+    
     # (6) EIF diagnostics ----------------------------------------------------
     Dw <- wn * ac$D_att
     eif_sd_w <- sqrt(sum((Dw - mean(Dw))^2) / length(Dw))
@@ -2042,8 +3844,8 @@ run_peer_review_diagnostics <- function(cfg, main_df, prescreen_results = NULL,
       stringsAsFactors = FALSE)
     if (isTRUE(cfg$diagnostics$save_csvs))
       write_diag_csv(att_eif_diag, cfg, out_dir,
-        cfg$diagnostics$att_eif_diagnostics_csv %||% "att_eif_diagnostics.csv")
-
+                     cfg$diagnostics$att_eif_diagnostics_csv %||% "att_eif_diagnostics.csv")
+    
     # (7) ATT control-weight ESS by fold ------------------------------------
     # Under the ATT, controls carry odds-weights g/(1-g) (times survey weight).
     # The Kish ESS of those weights among controls in each fold measures how
@@ -2061,14 +3863,16 @@ run_peer_review_diagnostics <- function(cfg, main_df, prescreen_results = NULL,
     }))
     if (isTRUE(cfg$diagnostics$save_csvs))
       write_diag_csv(att_ctrl_ess, cfg, out_dir,
-        cfg$diagnostics$att_weighted_control_ess_by_fold_csv %||% "att_weighted_control_ess_by_fold.csv")
-
+                     cfg$diagnostics$att_weighted_control_ess_by_fold_csv %||% "att_weighted_control_ess_by_fold.csv")
+    
     # (8) Censoring-model positivity and calibration ---------------------
     # Report both the IPCW distribution and actual held-out calibration of
     # pi(A,W) against delta_Y. Decile rows use equal-count bins but weighted
     # predicted and observed means, while summary rows include weighted Brier
     # and log loss.
     pi_arm_diagnostics <- function(mask, label) {
+      mask <- mask & ac$eligibility==1L
+      if (!any(mask)) return(NULL)
       pim <- as.numeric(ac$pi_AW[mask])
       yy <- as.integer(ac$delta_Y[mask])
       ww <- normalize_positive_weights(ac$weights[mask], sum(mask), paste0("pi diagnostic ", label))
@@ -2112,7 +3916,7 @@ run_peer_review_diagnostics <- function(cfg, main_df, prescreen_results = NULL,
       pi_arm_diagnostics(rep(TRUE, length(Aa)), "all"))
     if (isTRUE(cfg$diagnostics$save_csvs))
       write_diag_csv(att_pi_cal, cfg, out_dir,
-        cfg$diagnostics$att_pi_positivity_calibration_csv %||% "att_pi_positivity_calibration.csv")
+                     cfg$diagnostics$att_pi_positivity_calibration_csv %||% "att_pi_positivity_calibration.csv")
     pi_contrast <- run_optional("pi_treatment_contrast", function() {
       assert_required_columns(
         ac, c("outer_fold", "weights", "pi_1W", "pi_0W"),
@@ -2187,7 +3991,7 @@ run_peer_review_diagnostics <- function(cfg, main_df, prescreen_results = NULL,
             "pi_treatment_contrast.csv")
       out
     })
-
+    
     # (9) Joint g/pi clipping sensitivity ----------------------------------
     # Reuses the same raw held-out nuisance predictions and Q fits, then
     # re-clips, re-targets both ATT components, and recomputes the EIF. This
@@ -2199,18 +4003,37 @@ run_peer_review_diagnostics <- function(cfg, main_df, prescreen_results = NULL,
     clip_sens <- build_att_g_pi_clip_sensitivity(tmle_fit, cfg)
     if (nrow(clip_sens) > 0L && isTRUE(cfg$diagnostics$save_csvs))
       write_diag_csv(clip_sens, cfg, out_dir,
-        cfg$diagnostics$att_g_pi_clip_sensitivity_csv %||% "att_g_pi_clip_sensitivity.csv")
-
+                     cfg$diagnostics$att_g_pi_clip_sensitivity_csv %||% "att_g_pi_clip_sensitivity.csv")
+    
+    # subgroup ATTs from the same fit (re-targeting only).
+    run_optional("subgroup ATTs", function() {
+      sg_tab <- build_att_subgroup_effects(tmle_fit, cfg, main_df)
+      if (nrow(sg_tab) > 0L && isTRUE(cfg$diagnostics$save_csvs))
+        write_diag_csv(sg_tab, cfg, out_dir, cfg$diagnostics$att_subgroups_csv %||% "att_subgroups.csv")
+      sg_tab
+    })
+    
+    run_optional("structural-zero pi audit", function() {
+      sz_audit <- build_structural_zero_pi_audit(tmle_fit, cfg)
+      if (nrow(sz_audit) > 0L && isTRUE(cfg$diagnostics$save_csvs))
+        write_diag_csv(sz_audit, cfg, out_dir,
+                       cfg$diagnostics$att_structural_zero_pi_audit_csv %||%
+                         "att_structural_zero_pi_audit.csv")
+    })
+    
     # (10) Tail-perturbation diagnostic (NO nuisance refit) ------------------
     # The headline uses one canonical outcome capped at the configured primary
-    # quantile in Q fitting, targeting, and the EIF. This inexpensive diagnostic
+    # bound (fixed for hours; quantile for earnings) in Q, targeting and the EIF.
+    # This inexpensive diagnostic
     # perturbs only the residual outcome cap while holding the fitted nuisance
     # functions and targeted contrast fixed. It is therefore explicitly NOT a
     # full alternative-estimand analysis. The curated sensitivity runner below
     # performs full refits at q0.990 and q1.000.
     if (identical(tmle_fit$outcome_type, "continuous")) {
       qs <- cfg$diagnostics$att_outcome_bound_quantiles %||% c(0.95, 0.975, 0.98, 0.99, 0.995)
-      primary_q <- as.numeric(cfg$outcome$continuous_upper_quantile %||% NA_real_)
+      fixed_primary_cap <- identical(cfg$outcome$family, "HoursWorked")
+      primary_q <- if (fixed_primary_cap) NA_real_ else
+        as.numeric(cfg$outcome$continuous_upper_quantile %||% NA_real_)
       if (is.finite(primary_q)) qs <- qs[abs(qs - primary_q) > 1e-12]
       obs_mask <- ac$delta_Y == 1L & is.finite(ac$Y_raw)
       y_obs_vals <- ac$Y_raw[obs_mask]
@@ -2219,11 +4042,12 @@ run_peer_review_diagnostics <- function(cfg, main_df, prescreen_results = NULL,
         cap <- compute_continuous_cap(y_obs_vals, y_obs_weights, q, cfg)
         y_w <- ac$Y_bounded_orig
         y_w[obs_mask] <- pmin(ac$Y_raw[obs_mask], cap)
-        resid_w  <- ifelse(obs_mask, y_w - ac$QbarAW_orig, 0)
-        aresid_w <- (Aa * resid_w / ac$pi_AW) -
-                    ((1 - Aa) * (ac$gn / (1 - ac$gn)) * resid_w / ac$pi_AW)
+        eligible <- (ac$eligibility %||% rep(1L,length(Aa)))==1L
+        delta_y <- ifelse(obs_mask & eligible,y_w-ac$Y_bounded_orig,0)
+        aresid_w <- ac$att_resid+(Aa-(1-Aa)*ac$gn/(1-ac$gn))*delta_y/ac$pi_AW
         psi_w <- sum(wn * (Aa * ac$att_summand + aresid_w)) / den_all
         data.frame(
+          scenario = "fixed_nuisance_quantile_perturbation",
           cap_probability = q,
           cap_weighted = isTRUE(cfg$outcome$continuous_cap_weighted %||% TRUE),
           cap_quantile_rule = cfg$outcome$continuous_cap_qrule %||% "hf8",
@@ -2233,9 +4057,12 @@ run_peer_review_diagnostics <- function(cfg, main_df, prescreen_results = NULL,
           stringsAsFactors = FALSE)
       }))
       att_bound_ref <- data.frame(
-        cap_probability = cfg$outcome$continuous_upper_quantile,
-        cap_weighted = isTRUE(cfg$outcome$continuous_cap_weighted %||% TRUE),
-        cap_quantile_rule = cfg$outcome$continuous_cap_qrule %||% "hf8",
+        scenario = "primary",
+        cap_probability = primary_q,
+        cap_weighted = if (fixed_primary_cap) FALSE else
+          isTRUE(cfg$outcome$continuous_cap_weighted %||% TRUE),
+        cap_quantile_rule = if (fixed_primary_cap) "fixed" else
+          cfg$outcome$continuous_cap_qrule %||% "hf8",
         outcome_cap = tmle_fit$result$cap_value[1L],
         att_estimate = ac$psi_att,
         difference_from_headline = 0,
@@ -2243,14 +4070,14 @@ run_peer_review_diagnostics <- function(cfg, main_df, prescreen_results = NULL,
       att_bound <- rbind(att_bound_ref, att_bound_q)
       if (isTRUE(cfg$diagnostics$save_csvs))
         write_diag_csv(att_bound, cfg, out_dir,
-          cfg$diagnostics$att_outcome_bound_sensitivity_csv %||% "att_tail_perturbation_diagnostic.csv")
+                       cfg$diagnostics$att_outcome_bound_sensitivity_csv %||% "att_tail_perturbation_diagnostic.csv")
     } else {
       msg("  [diag] Outcome-bound sensitivity skipped (binary outcome).", cfg = cfg)
     }
-
+    
     msg("  [diag] ATT-specific diagnostics written (per-fold, cluster influence, leave-out, decomposition, EIF, control ESS, pi calibration, g/pi clip sweep, tail perturbation).", cfg = cfg)
   }
-
+  
   # ---- Run manifest --------------------------------------------------------
   # One per-outcome, per-fold design-verification table: did each fold respect
   # the cap, keep adequate support, and did the run pass its global ATT checks.
@@ -2278,7 +4105,7 @@ run_peer_review_diagnostics <- function(cfg, main_df, prescreen_results = NULL,
       write_diag_csv(man, cfg, out_dir, cfg$diagnostics$run_manifest_csv %||% "run_manifest.csv")
     msg("  [diag] Run manifest written (per-fold cap/support + global ATT checks).", cfg = cfg)
   }
-
+  
   # ---- Balance diagnostics and Love plots ----------------------------------
   if (!is.null(tmle_fit)) {
     msg("  [diag] Computing numeric and categorical balance diagnostics...", cfg = cfg)
@@ -2286,24 +4113,35 @@ run_peer_review_diagnostics <- function(cfg, main_df, prescreen_results = NULL,
     if (length(love_plot_excluded_vars))
       msg(sprintf("  [diag] Excluding %d variables rejected as too-missing in every fold from love-plot figures; full CSV audits retain them.",
                   length(love_plot_excluded_vars)), cfg = cfg)
-    iptw <- ifelse(A == 1L, 1 / tmle_fit$gn, 1 / (1 - tmle_fit$gn))
-    treat_post_w <- w * iptw
+    # ATT weights from the bounded cross-fitted propensity the estimator
+    # used (treated: survey weight; controls: survey weight x g/(1-g)), so the figure shows
+    # balance for the reported estimand (previously ATE inverse-probability weights).
+    att_w <- ifelse(A == 1L, 1, tmle_fit$gn / (1 - tmle_fit$gn))
+    treat_post_w <- w * att_w
     balance_priority <- unique(c(
-      cfg$final_tmle$protected_W %||% character(0),
+      get_mandatory_W(cfg),   # the whole forced set, not only the Wave I total
       unlist(tmle_fit$selected_by_fold %||% list(), use.names = FALSE)))
+    # love-plot sparsity threshold and the set adjusted for in any fold.
+    love_min_ess <- as.numeric(cfg$diagnostics$love_plot_min_ess %||% 30)
+    kept_any <- tmle_fit$kept_by_fold
+    if (is.null(kept_any) || !length(unlist(kept_any))) kept_any <- tmle_fit$selected_by_fold
+    adjusted_any <- unique(c(get_mandatory_W(cfg), unlist(kept_any %||% list(), use.names = FALSE)))
+    annotate_love <- function(tab) annotate_balance_for_love_plot(
+      tab, love_plot_excluded_vars, min_ess = love_min_ess, adjusted_vars = adjusted_any)
     bal_A <- make_balance_table(main_df, cfg, A, treat_post_w, "A=1_vs_A=0",
                                 priority_vars = balance_priority)
     record_balance_scan(bal_A, "A=1_vs_A=0", nrow(main_df))
-    bal_A <- annotate_balance_for_love_plot(bal_A, love_plot_excluded_vars)
+    bal_A <- annotate_love(bal_A)
     if (isTRUE(cfg$diagnostics$save_csvs)) {
-      write_diag_csv(bal_A, cfg, out_dir, cfg$diagnostics$balance_treatment_csv %||% "balance_treatment_loveplot_data.csv")
+      write_diag_csv(suppress_small_counts(bal_A, c("n_observed_group1", "n_observed_group0"), cfg),
+                     cfg, out_dir, cfg$diagnostics$balance_treatment_csv %||% "balance_treatment_loveplot_data.csv")
       lev_A <- attr(bal_A, "factor_level_balance")
       if (!is.null(lev_A) && nrow(lev_A))
         write_diag_csv(lev_A, cfg, out_dir,
-          cfg$diagnostics$balance_factor_levels_treatment_csv %||% "balance_factor_levels_treatment.csv")
+                       cfg$diagnostics$balance_factor_levels_treatment_csv %||% "balance_factor_levels_treatment.csv")
     }
     if (isTRUE(cfg$diagnostics$save_plots) && nrow(bal_A) > 0L) {
-      plot_love(bal_A, build_unique_diag_path(cfg, out_dir, "love_plot_treatment.png"), "Treatment balance: pre vs post propensity weighting", n_top = cfg$diagnostics$max_love_plot_variables %||% 30L)
+      plot_love(bal_A, build_unique_diag_path(cfg, out_dir, "love_plot_treatment.png"), "Treatment balance (ATT): before vs after ATT weighting", n_top = cfg$diagnostics$max_love_plot_variables %||% 30L)
     }
     # treatment balance recomputed on the OVERLAP-TRIMMED sample (rows
     # with g in the trim band). This is the balance for the trimmed/ATT
@@ -2322,23 +4160,23 @@ run_peer_review_diagnostics <- function(cfg, main_df, prescreen_results = NULL,
           A[keep_bal], treat_post_w[keep_bal], "A=1_vs_A=0_trimmed",
           priority_vars = balance_priority)
         record_balance_scan(bal_A_trim, "A=1_vs_A=0_trimmed", n_keep_bal)
-        bal_A_trim <- annotate_balance_for_love_plot(
-          bal_A_trim, love_plot_excluded_vars)
+        bal_A_trim <- annotate_love(bal_A_trim)
         msg(sprintf("  [diag] Trimmed-sample treatment balance on %d of %d rows (g in [%.2f, %.2f]).",
                     n_keep_bal, length(A), tlo, thi), cfg = cfg)
         if (isTRUE(cfg$diagnostics$save_csvs)) {
-          write_diag_csv(bal_A_trim, cfg, out_dir,
-            cfg$diagnostics$balance_treatment_trimmed_csv %||% "balance_treatment_trimmed_loveplot_data.csv")
+          write_diag_csv(suppress_small_counts(bal_A_trim, c("n_observed_group1", "n_observed_group0"), cfg),
+                         cfg, out_dir,
+                         cfg$diagnostics$balance_treatment_trimmed_csv %||% "balance_treatment_trimmed_loveplot_data.csv")
           lev_trim <- attr(bal_A_trim, "factor_level_balance")
           if (!is.null(lev_trim) && nrow(lev_trim))
             write_diag_csv(lev_trim, cfg, out_dir,
-              cfg$diagnostics$balance_factor_levels_trimmed_csv %||% "balance_factor_levels_treatment_trimmed.csv")
+                           cfg$diagnostics$balance_factor_levels_trimmed_csv %||% "balance_factor_levels_treatment_trimmed.csv")
         }
         if (isTRUE(cfg$diagnostics$save_plots) && nrow(bal_A_trim) > 0L) {
           plot_love(bal_A_trim,
-            build_unique_diag_path(cfg, out_dir, "love_plot_treatment_trimmed.png"),
-            "Treatment balance (overlap-trimmed): pre vs post weighting",
-            n_top = cfg$diagnostics$max_love_plot_variables %||% 30L)
+                    build_unique_diag_path(cfg, out_dir, "love_plot_treatment_trimmed.png"),
+                    "Treatment balance (overlap-trimmed, ATT weights): before vs after weighting",
+                    n_top = cfg$diagnostics$max_love_plot_variables %||% 30L)
         }
       } else {
         msg("  [diag] Trimmed-sample balance skipped: too few rows or no treatment variation in band.", cfg = cfg)
@@ -2356,37 +4194,55 @@ run_peer_review_diagnostics <- function(cfg, main_df, prescreen_results = NULL,
       att_bal_w <- w * ifelse(A == 1L, 1, tmle_fit$gn / pmax(1 - tmle_fit$gn, 1e-6))
       if (length(unique(A)) == 2L) {
         bal_A_att <- make_balance_table(main_df, cfg, A, att_bal_w, "A=1_vs_A=0_ATT",
-                                        priority_vars = balance_priority)
+                                        priority_vars = balance_priority,
+                                        sd_denominator = cfg$diagnostics$balance_sd_denominator %||% "group1")   
         record_balance_scan(bal_A_att, "A=1_vs_A=0_ATT", nrow(main_df))
-        bal_A_att <- annotate_balance_for_love_plot(
-          bal_A_att, love_plot_excluded_vars)
+        bal_A_att <- annotate_love(bal_A_att)
+        # the table pools the five outer folds (each respondent weighted
+        # by the propensity model that never saw them, as in the estimator). The adjustment
+        # set differs by fold, so record how many folds adjusted for each variable.
+        bal_A_att$forced <- bal_A_att$variable %in% get_mandatory_W(cfg)
+        sf <- tmle_fit$selection_frequency
+        if (!is.null(sf) && nrow(sf)) {
+          jj <- match(bal_A_att$variable, sf$variable)
+          zero_na <- function(z) replace(z, is.na(z), 0L)
+          if (!is.null(sf[["n_folds_selected"]]))
+            bal_A_att$n_folds_selected <- zero_na(sf$n_folds_selected[jj])
+          bal_A_att$n_folds_in_final_design <- zero_na(sf$n_folds_in_final_design[jj])
+          bal_A_att$n_folds <- sf$n_folds[1L]
+        }
         msg("  [diag] ATT-weighted treatment balance computed (treated w=1, controls w=g/(1-g)).", cfg = cfg)
         if (isTRUE(cfg$diagnostics$save_csvs)) {
-          write_diag_csv(bal_A_att, cfg, out_dir,
-            cfg$diagnostics$balance_treatment_att_csv %||% "balance_treatment_att_loveplot_data.csv")
+          write_diag_csv(suppress_small_counts(bal_A_att, c("n_observed_group1", "n_observed_group0"), cfg),
+                         cfg, out_dir,
+                         cfg$diagnostics$balance_treatment_att_csv %||% "balance_treatment_att_loveplot_data.csv")
           all_att <- attr(bal_A_att, "all_candidate_balance_scan")
           if (!is.null(all_att) && nrow(all_att)) write_diag_csv(all_att, cfg, out_dir,
-            cfg$diagnostics$balance_treatment_att_all_candidates_csv %||% "balance_treatment_att_all_candidates.csv")
+                                                                 cfg$diagnostics$balance_treatment_att_all_candidates_csv %||% "balance_treatment_att_all_candidates.csv")
           lev_att <- attr(bal_A_att, "factor_level_balance")
           if (!is.null(lev_att) && nrow(lev_att))
             write_diag_csv(lev_att, cfg, out_dir,
-              cfg$diagnostics$balance_factor_levels_att_csv %||% "balance_factor_levels_treatment_att.csv")
+                           cfg$diagnostics$balance_factor_levels_att_csv %||% "balance_factor_levels_treatment_att.csv")
         }
         core_bal <- build_protected_h1fs_balance(main_df, cfg, A, w, att_bal_w)
         if (nrow(core_bal) > 0L) {
           if (isTRUE(cfg$diagnostics$save_csvs))
             write_diag_csv(core_bal, cfg, out_dir,
-              cfg$diagnostics$core_balance_csv %||% "protected_h1fs_att_balance.csv")
+                           cfg$diagnostics$core_balance_csv %||% "protected_h1fs_att_balance.csv")
           if (any(core_bal$exceeds_0_10, na.rm = TRUE))
-            warning(sprintf("%d of %d protected Wave I Feelings Scale items have post-ATT |SMD| > 0.10; inspect the protected balance audit.",
+            warning(sprintf("%d of %d baseline-depression measures have post-ATT value/missingness |SMD| > 0.10; inspect the fixed-variable balance audit.",
                             sum(core_bal$exceeds_0_10, na.rm = TRUE), nrow(core_bal)), call. = FALSE)
         }
         if (isTRUE(cfg$diagnostics$save_plots) && nrow(bal_A_att) > 0L) {
           plot_love(bal_A_att,
-            build_unique_diag_path(cfg, out_dir, "love_plot_treatment_att.png"),
-            "Treatment balance (ATT-weighted): pre vs post weighting",
-            n_top = cfg$diagnostics$max_love_plot_variables %||% 30L)
+                    build_unique_diag_path(cfg, out_dir, "love_plot_treatment_att.png"),
+                    "Treatment balance (ATT-weighted): pre vs post weighting",
+                    n_top = cfg$diagnostics$max_love_plot_variables %||% 30L)
         }
+        # forced-set means by arm and the most imbalanced screen-selected
+        # variables, each with a love plot. Descriptive; an error is logged and skipped.
+        tryCatch(write_att_means_outputs(main_df, cfg, tmle_fit, A, w, att_bal_w, out_dir),
+                 error = function(e) msg(sprintf("  [diag] ATT means tables skipped: %s", conditionMessage(e)), cfg = cfg))
       }
       # ATT positivity / control-weight diagnostic: distribution of the control
       # odds weights g/(1-g) and the propensity among the treated. The ATT only
@@ -2408,34 +4264,136 @@ run_peer_review_diagnostics <- function(cfg, main_df, prescreen_results = NULL,
                   max(ctrl_odds),
                   mean(ctrl_odds > 10), mean(ctrl_odds > 50)),
         stringsAsFactors = FALSE)
+      # how concentrated the ATT control weights (survey x odds) are.
+      cw <- (w * tmle_fit$gn / pmax(1 - tmle_fit$gn, 1e-6))[A == 0L]
+      cw_sorted <- sort(cw, decreasing = TRUE)
+      att_pos <- rbind(att_pos, data.frame(
+        metric = c("control_att_weight_ess", "control_att_weight_share_top1pct",
+                   "control_att_weight_share_top10"),
+        value = c(kish_eff_n(cw),
+                  sum(cw_sorted[seq_len(max(1L, ceiling(0.01 * length(cw))))]) / sum(cw),
+                  sum(cw_sorted[seq_len(min(10L, length(cw)))]) / sum(cw)),
+        stringsAsFactors = FALSE))
       msg(sprintf("  [diag] ATT control odds-weights: median %.2f, p99 %.2f, max %.2f; %.1f%% exceed 10.",
                   stats::median(ctrl_odds), stats::quantile(ctrl_odds, 0.99, names = FALSE, type = 8),
                   max(ctrl_odds), 100 * mean(ctrl_odds > 10)), cfg = cfg)
       if (isTRUE(cfg$diagnostics$save_csvs)) {
         write_diag_csv(att_pos, cfg, out_dir,
-          cfg$diagnostics$att_positivity_csv %||% "att_positivity_control_weights.csv")
+                       cfg$diagnostics$att_positivity_csv %||% "att_positivity_control_weights.csv")
       }
     }
-    pi_for_delta <- pmin(pmax(tmle_fit$pi_AW, cfg$final_tmle$pi_lower), cfg$final_tmle$pi_upper)
-    censor_w <- w * ifelse(delta_Y == 1L, 1 / pi_for_delta, 1 / pmax(1 - pi_for_delta, 1e-6))
-    if (length(unique(delta_Y)) == 2L) {
-      bal_D <- make_balance_table(main_df, cfg, delta_Y, censor_w, "delta_Y=1_vs_delta_Y=0",
-                                  priority_vars = balance_priority)
-      record_balance_scan(bal_D, "delta_Y=1_vs_delta_Y=0", nrow(main_df))
-      bal_D <- annotate_balance_for_love_plot(bal_D, love_plot_excluded_vars)
-      if (isTRUE(cfg$diagnostics$save_csvs)) {
-        write_diag_csv(bal_D, cfg, out_dir, cfg$diagnostics$balance_missingness_csv %||% "balance_missingness_loveplot_data.csv")
-        lev_D <- attr(bal_D, "factor_level_balance")
-        if (!is.null(lev_D) && nrow(lev_D))
-          write_diag_csv(lev_D, cfg, out_dir,
-            cfg$diagnostics$balance_factor_levels_missingness_csv %||% "balance_factor_levels_missingness.csv")
+    # one row per outer fold, each checked on its own adjustment set.
+    run_optional("ATT balance by outer fold", function() {
+      bfold <- build_att_balance_by_fold(tmle_fit, cfg, main_df)
+      if (nrow(bfold) > 0L && isTRUE(cfg$diagnostics$save_csvs))
+        write_diag_csv(bfold, cfg, out_dir, cfg$diagnostics$att_balance_by_fold_csv %||% "att_balance_by_fold.csv")
+      bfold
+    })
+    # most imbalanced candidates after weighting that no model adjusted for.
+    if (exists("bal_A_att", inherits = FALSE)) run_optional("ATT imbalance among unadjusted candidates", function() {
+      un <- build_att_unselected_imbalance(bal_A_att, tmle_fit, cfg)
+      if (nrow(un) > 0L && isTRUE(cfg$diagnostics$save_csvs))
+        write_diag_csv(un, cfg, out_dir, cfg$diagnostics$att_unselected_imbalance_csv %||% "att_balance_unselected_top.csv")
+      un
+    })
+    # exportable binned distributions, and plots drawn from them.
+    run_optional("ATT overlap bins", function() {
+      bins <- build_att_overlap_bins(tmle_fit, cfg, main_df)
+      if (nrow(bins) > 0L) {
+        if (isTRUE(cfg$diagnostics$save_csvs))
+          write_diag_csv(bins, cfg, out_dir, cfg$diagnostics$overlap_bins_csv %||% "att_overlap_bins.csv")
+        if (isTRUE(cfg$diagnostics$save_plots))
+          plot_att_overlap_bins(bins, build_unique_diag_path(cfg, out_dir,
+            cfg$diagnostics$overlap_bins_pdf %||% "att_overlap_plots.pdf"))
       }
-      if (isTRUE(cfg$diagnostics$save_plots) && nrow(bal_D) > 0L) {
-        plot_love(bal_D, build_unique_diag_path(cfg, out_dir, "love_plot_missingness.png"), "Outcome-observation balance: pre vs post censoring weighting", n_top = cfg$diagnostics$max_love_plot_variables %||% 30L)
+      bins
+    })
+    # balance within subgroups; overlap by Wave I CES-D band.
+    run_optional("ATT balance within subgroups", function() {
+      sgb <- build_att_subgroup_balance(tmle_fit, cfg, main_df)
+      if (nrow(sgb) > 0L && isTRUE(cfg$diagnostics$save_csvs))
+        write_diag_csv(sgb, cfg, out_dir, cfg$diagnostics$att_subgroup_balance_csv %||% "att_subgroup_balance.csv")
+      sgb
+    })
+    run_optional("ATT overlap by Wave I CES-D band", function() {
+      ob <- build_att_overlap_by_band(tmle_fit, cfg, main_df)
+      if (nrow(ob) > 0L && isTRUE(cfg$diagnostics$save_csvs))
+        write_diag_csv(ob, cfg, out_dir, cfg$diagnostics$overlap_by_band_csv %||% "att_overlap_by_wave1_cesd_band.csv")
+      ob
+    })
+    # balance on nonlinear terms of the Wave I total.
+    run_optional("ATT balance on nonlinear terms", function() {
+      xt <- build_att_extra_term_balance(tmle_fit, cfg, main_df)
+      if (nrow(xt) > 0L && isTRUE(cfg$diagnostics$save_csvs))
+        write_diag_csv(xt, cfg, out_dir, cfg$diagnostics$balance_extra_terms_csv %||% "att_balance_nonlinear_terms.csv")
+      xt
+    })
+    # response balance within the response-dependent group only (S = 1;
+    # deaths, documented zeros and assigned military outcomes are known by rule and are not
+    # response-weighted). Respondents weighted by w/pi (the stored, bounded response
+    # probability) are compared with the whole response-dependent group weighted by w; if
+    # the response model works the two should match. Stacked data: group 0 = every
+    # response-dependent person, group 1 = the respondents among them. The "before" column of
+    # make_balance_table() uses the survey weight of the stacked rows, so it compares
+    # survey-weighted respondents with the survey-weighted group. Repeated within each arm,
+    # since the ATT needs response to be ignorable within arms. No refitting.
+    pi_for_delta <- pmin(pmax(tmle_fit$pi_AW, cfg$final_tmle$pi_lower), cfg$final_tmle$pi_upper)
+    elig <- tmle_fit$eligibility
+    resp_balance <- function(rd, label) {
+      resp <- rd[delta_Y[rd] == 1L]
+      if (length(resp) < 2L || length(resp) == length(rd)) {
+        msg(sprintf("  [diag] %s: skipped (%d respondents among %d response-dependent).",
+                    label, length(resp), length(rd)), cfg = cfg)
+        return(NULL)
+      }
+      stack_df <- main_df[c(rd, resp), , drop = FALSE]
+      rownames(stack_df) <- NULL
+      grp <- c(rep(0L, length(rd)), rep(1L, length(resp)))
+      wt <- c(w[rd], w[resp] / pi_for_delta[resp])
+      bal <- make_balance_table(stack_df, cfg, grp, wt, label, priority_vars = balance_priority)
+      record_balance_scan(bal, label, length(rd))
+      bal <- annotate_love(bal)
+      bal$n_response_dependent <- rep(length(rd), nrow(bal))
+      bal$n_respondents <- rep(length(resp), nrow(bal))
+      bal
+    }
+    write_resp_balance <- function(bal, csv_name, lev_name, png_name, title) {
+      if (is.null(bal) || !nrow(bal)) return(invisible(NULL))
+      if (isTRUE(cfg$diagnostics$save_csvs)) {
+        write_diag_csv(suppress_small_counts(bal, c("n_observed_group1", "n_observed_group0"), cfg),
+                       cfg, out_dir, csv_name)
+        lev <- attr(bal, "factor_level_balance")
+        if (!is.null(lev) && nrow(lev)) write_diag_csv(lev, cfg, out_dir, lev_name)
+      }
+      if (isTRUE(cfg$diagnostics$save_plots))
+        plot_love(bal, build_unique_diag_path(cfg, out_dir, png_name), title,
+                  n_top = cfg$diagnostics$max_love_plot_variables %||% 30L)
+      invisible(NULL)
+    }
+    if (is.null(elig) || length(elig) != length(A)) {
+      msg("  [diag] Response balance skipped: the fit carries no eligibility (S) vector.", cfg = cfg)
+    } else {
+      rd <- which(as.integer(elig) == 1L & is.finite(w) & is.finite(pi_for_delta))
+      bal_D <- resp_balance(rd, "respondents_ipcw_vs_response_dependent")
+      write_resp_balance(bal_D,
+        cfg$diagnostics$balance_missingness_csv %||% "balance_missingness_loveplot_data.csv",
+        cfg$diagnostics$balance_factor_levels_missingness_csv %||% "balance_factor_levels_missingness.csv",
+        "love_plot_missingness.png",
+        "Response balance: respondents (w/pi) vs all response-dependent (w)")
+      if (isTRUE(cfg$diagnostics$response_balance_by_arm %||% TRUE)) {
+        for (a in c(1L, 0L)) {
+          bal_Da <- resp_balance(rd[A[rd] == a], sprintf("respondents_ipcw_vs_response_dependent_A%d", a))
+          write_resp_balance(bal_Da,
+            sprintf("balance_missingness_A%d_loveplot_data.csv", a),
+            sprintf("balance_factor_levels_missingness_A%d.csv", a),
+            sprintf("love_plot_missingness_A%d.png", a),
+            sprintf("Response balance, %s arm: respondents (w/pi) vs all response-dependent (w)",
+                    if (a == 1L) "exposed" else "comparison"))
+        }
       }
     }
   }
-
+  
   # ---- Positivity / overlap diagnostics ------------------------------------
   if (!is.null(tmle_fit)) {
     g <- tmle_fit$gn
@@ -2451,17 +4409,26 @@ run_peer_review_diagnostics <- function(cfg, main_df, prescreen_results = NULL,
                 sum((1 - g) * tmle_fit$pi_0W < cfg$final_tmle$positivity_warning_threshold)),
       stringsAsFactors = FALSE)
     if (isTRUE(cfg$diagnostics$save_csvs)) {
-      write_diag_csv(pos, cfg, out_dir, cfg$diagnostics$positivity_summary_csv %||% "positivity_summary.csv")
+      write_diag_csv(suppress_small_counts(pos, "count", cfg), cfg, out_dir,
+                     cfg$diagnostics$positivity_summary_csv %||% "positivity_summary.csv")
     }
-    if (isTRUE(cfg$diagnostics$plot_propensity)) {
-      plot_path <- build_unique_diag_path(cfg, out_dir, "propensity_by_exposure.png")
-      png(plot_path, width = 1000, height = 700, res = 150)
-      par(mar = c(4, 4, 2, 1))
-      hist(g[A == 0L], breaks = 30, main = "Propensity by exposure", xlab = "Predicted P(A = 1 | W)", xlim = c(0, 1))
-      hist(g[A == 1L], breaks = 30, add = TRUE)
-      abline(v = c(cfg$final_tmle$g_lower, cfg$final_tmle$g_upper, 0.05, 0.95), lty = c(1, 1, 2, 2))
-      legend("topright", legend = c("A=0", "A=1", "truncation/near-violation lines"), bty = "n")
-      dev.off()
+    if (isTRUE(cfg$diagnostics[["propensity_overlap_by_arm"]] %||% TRUE)) {
+      ac59 <- tmle_fit$att_components
+      A59 <- as.integer(ac59$A); w59 <- as.numeric(ac59$weights)
+      for (kind in c("raw","clipped")) {
+        gg <- if (kind=="raw") tmle_fit$gn_raw else g
+        if (length(gg)!=length(A59) || length(gg)!=length(w59)) stop("Misaligned propensity overlap inputs.")
+        ob59 <- propensity_overlap_bins(gg,A59,w59,
+          width=as.numeric(cfg$diagnostics[["propensity_overlap_bin_width"]] %||% .025),
+          min_cell=as.integer(cfg$diagnostics[["att_means_min_cell"]] %||% 10L))
+        if (nrow(ob59)) {
+          ob59$probability_scale <- kind
+          stem <- if (kind=="raw") cfg$diagnostics[["propensity_overlap_by_arm_csv"]] %||% "propensity_overlap_by_arm.csv" else "propensity_overlap_clipped.csv"
+          if (isTRUE(cfg$diagnostics$save_csvs)) write_diag_csv(ob59,cfg,out_dir,stem)
+          if (isTRUE(cfg$diagnostics$save_plots) && isTRUE(cfg$diagnostics$plot_propensity)) plot_propensity_overlap(ob59,
+            build_unique_diag_path(cfg,out_dir,paste0("propensity_overlap_",kind,".png")))
+        } else msg(paste("  [diagnostics] No disclosure-safe propensity bins:",kind),cfg=cfg)
+      }
     }
   }
 
@@ -2525,7 +4492,7 @@ run_peer_review_diagnostics <- function(cfg, main_df, prescreen_results = NULL,
       dev.off()
     }
   }
-
+  
   # ---- Overlap product plot -------------------------------------------------
   if (!is.null(tmle_fit) && isTRUE(cfg$diagnostics$plot_overlap_product)) {
     op1 <- tmle_fit$gn * tmle_fit$pi_1W
@@ -2540,7 +4507,7 @@ run_peer_review_diagnostics <- function(cfg, main_df, prescreen_results = NULL,
     abline(v = thr, lty = 2)
     dev.off()
   }
-
+  
   # ---- Fold time and outcome distribution ----------------------------------
   if (!is.null(tmle_fit) && isTRUE(cfg$diagnostics$plot_fold_times)) {
     plot_path <- build_unique_diag_path(cfg, out_dir, "fold_times.png")
@@ -2561,7 +4528,7 @@ run_peer_review_diagnostics <- function(cfg, main_df, prescreen_results = NULL,
       dev.off()
     }
   }
-
+  
   # ---- Missing-not-at-random pattern-mixture sensitivity --------------------
   if (!is.null(tmle_fit) && isTRUE(cfg$diagnostics$save_csvs)) {
     if (isTRUE(cfg$diagnostics$enable_mnar_pattern_mixture %||% TRUE)) {
@@ -2571,9 +4538,59 @@ run_peer_review_diagnostics <- function(cfg, main_df, prescreen_results = NULL,
                        cfg$diagnostics$mnar_pattern_mixture_csv %||%
                          "att_mnar_pattern_mixture.csv")
     }
-    # --- MNAR sensitivity extensions (v8.28) --------------------------------
-    # Fixed-nuisance, no refit, estimand unchanged.  Each is wrapped in
-    # run_optional() so that a failure here can never abort a completed run.
+    if (isTRUE(cfg$analysis$adaptive_g_truncation)) {
+      run_optional("adaptive g truncation selection", function() {
+        grid <- sort(unique(as.numeric(cfg$analysis$adaptive_g_truncation_grid)))
+        rows <- lapply(grid, function(gl) {
+          r <- estimate_joint_att_under_clips(
+            tmle_fit, cfg, g_lower = gl, g_upper = 1 - gl,
+            pi_lower = cfg$final_tmle$pi_lower %||% 0.025,
+            pi_upper = cfg$final_tmle$pi_upper %||% 0.999,
+            label = sprintf("adaptive_g_%.4f", gl))
+          data.frame(g_lower = gl, g_upper = 1 - gl,
+                     att = r$att_estimate, se = r$att_se,
+                     stringsAsFactors = FALSE)
+        })
+        tab <- do.call(rbind, rows)
+        ref <- tab$att[which.min(tab$g_lower)]
+        tab$difference_from_least_clipped <- tab$att - ref
+        tab$interpretation <- "Descriptive fixed-nuisance re-targeting; difference is not estimated bias; no automatic selection."
+        tab$applied_to_primary <- FALSE
+        write_diag_csv(tab, cfg, out_dir,
+                       cfg$diagnostics$adaptive_truncation_csv %||%
+                         "adaptive_truncation_selection.csv")
+        invisible(NULL)
+      })
+    }
+    if (isTRUE(cfg$diagnostics$enable_prognostic_balance %||% TRUE)) {
+      run_optional("prognostic score balance", function() {
+        z <- build_prognostic_score_balance(tmle_fit, cfg)
+        if (nrow(z)) write_diag_csv(z, cfg, out_dir,
+                                    cfg$diagnostics$prognostic_balance_csv %||%
+                                      "prognostic_score_balance.csv")
+        zx <- build_prognostic_score_export(tmle_fit, cfg)
+        if (nrow(zx)) write_diag_csv(zx, cfg, out_dir,
+                                     cfg$diagnostics$prognostic_score_export_csv %||%
+                                       "prognostic_score_export.csv")
+        invisible(NULL)
+      })
+    }
+    if (isTRUE(cfg$diagnostics$enable_ovb_robustness %||% TRUE)) {
+      run_optional("fixed additive ATT bias sensitivity", function() {
+        z <- build_ovb_robustness_values(tmle_fit, cfg)
+        if (nrow(z)) write_diag_csv(z, cfg, out_dir,
+                                    cfg$diagnostics$ovb_robustness_csv %||% "att_additive_bias_sensitivity.csv")
+        invisible(NULL)
+      })
+    }
+    if (!is.null(tmle_fit$att_components$g_calibration_audit)) {
+      run_optional("outer-training nuisance calibration audit", function() {
+        write_diag_csv(tmle_fit$att_components$g_calibration_audit, cfg, out_dir,
+                       cfg$diagnostics$g_calibration_audit_csv %||%
+                         "g_calibration_audit.csv")
+        invisible(NULL)
+      })
+    }
     if (isTRUE(cfg$diagnostics$enable_mnar_breakdown %||% TRUE)) {
       run_optional("att MNAR breakdown point", function() {
         z <- build_att_mnar_breakdown(tmle_fit, cfg)
@@ -2605,22 +4622,27 @@ run_peer_review_diagnostics <- function(cfg, main_df, prescreen_results = NULL,
       })
     }
   }
-
+  
   # ---- Approximate E-value --------------------------------------------------
   if (!is.null(tmle_fit) && isTRUE(cfg$diagnostics$save_csvs) &&
       isTRUE(cfg$diagnostics$enable_evalue %||% FALSE)) {
     ac <- tmle_fit$att_components
     if (is.null(ac)) stop("E-value diagnostic requires ATT components.", call. = FALSE)
-    evalue_weights <- ac$weights * ac$A * ac$delta_Y / ac$pi_AW
+    # standardize by the pooled, response-weighted SD of observed outcomes,
+    # computed exactly as in the additive-bias and MNAR files (previously the treated arm's SD).
+    ev_obs <- ac$delta_Y == 1L & is.finite(ac$Y_bounded_orig)
+    ev_sd <- sqrt(weighted_var_safe(ac$Y_bounded_orig[ev_obs], composite_observed_weights(ac)[ev_obs]))
+    evalue_weights <- composite_observed_weights(ac)*ac$A
     ev <- make_evalue_approx(tmle_fit$result$estimate[1], tmle_fit$result$ci_lower[1],
                              tmle_fit$result$ci_upper[1], ac$Y_bounded_orig,
-                             weights = evalue_weights, baseline_mean = ac$mu0_att)
+                             weights = evalue_weights, baseline_mean = ac$mu0_att,
+                             outcome_sd = ev_sd)
     write_diag_csv(ev, cfg, out_dir, cfg$diagnostics$evalue_csv %||% "evalue_sensitivity.csv")
     ev_contour <- make_evalue_contour(ev$approx_rr[1])
     write_diag_csv(ev_contour, cfg, out_dir,
                    cfg$diagnostics$evalue_contour_csv %||% "evalue_contour.csv")
   }
-
+  
   if (isTRUE(cfg$diagnostics$enable_wave2_completion_diagnostic %||% TRUE) &&
       !is.null(tmle_fit) && !is.null(w1_all)) {
     w2x <- run_optional("expanded_wave2_completion", function() {
@@ -2628,17 +4650,17 @@ run_peer_review_diagnostics <- function(cfg, main_df, prescreen_results = NULL,
         cfg, main_df, tmle_fit, w1_all)
       if (!is.null(ans) && isTRUE(cfg$diagnostics$save_csvs)) {
         write_diag_csv(
-          ans$balance, cfg, out_dir,
+          label_wave2_completion_descriptive(ans$balance), cfg, out_dir,
           cfg$diagnostics$wave2_completion_expanded_balance_csv %||%
             "wave2_completion_expanded_balance.csv")
         w2_all <- attr(ans$balance, "all_candidate_balance_scan")
         if (!is.null(w2_all) && nrow(w2_all))
           write_diag_csv(
-            w2_all, cfg, out_dir,
+            label_wave2_completion_descriptive(w2_all), cfg, out_dir,
             cfg$diagnostics$wave2_completion_all_candidates_csv %||%
               "wave2_completion_all_candidates.csv")
         write_diag_csv(
-          ans$model, cfg, out_dir,
+          label_wave2_completion_descriptive(ans$model), cfg, out_dir,
           cfg$diagnostics$wave2_completion_model_csv %||%
             "wave2_completion_model.csv")
       }
@@ -2649,17 +4671,35 @@ run_peer_review_diagnostics <- function(cfg, main_df, prescreen_results = NULL,
         w2x$balance, "Wave2_CESD_complete_vs_incomplete_expanded",
         w2x$model$n[1L] %||% NA_integer_)
   }
-
+  
   if (length(balance_scan_timing_rows) && isTRUE(cfg$diagnostics$save_csvs))
     write_diag_csv(
       do.call(rbind, balance_scan_timing_rows), cfg, out_dir,
       cfg$diagnostics$balance_scan_timing_csv %||%
         "balance_scan_timings.csv")
+  
+  if (isTRUE(cfg$diagnostics$enable_bootstrap_positivity_diagnostic %||% FALSE)) {
+    run_optional("bootstrap positivity diagnostic", function() {
+      bp <- run_bootstrap_positivity_diagnostic(tmle_fit, cfg)
+      if (!is.null(bp) && isTRUE(cfg$diagnostics$save_csvs)) {
+        if (nrow(bp$summary))
+          write_diag_csv(bp$summary, cfg, out_dir,
+                         cfg$diagnostics$bootstrap_positivity_csv %||%
+                           "att_bootstrap_positivity_diagnostic.csv")
+        if (nrow(bp$replicates))
+          write_diag_csv(bp$replicates, cfg, out_dir,
+                         cfg$diagnostics$bootstrap_positivity_replicate_csv %||%
+                           "att_bootstrap_positivity_replicates.csv")
+      }
+      invisible(NULL)
+    })
+  }
+  
   if (length(optional_status_rows) && isTRUE(cfg$diagnostics$save_csvs))
     write_diag_csv(
       do.call(rbind, optional_status_rows), cfg, out_dir,
       cfg$diagnostics$diagnostic_status_csv %||% "diagnostic_status.csv")
-
+  
   msg("===== Diagnostics complete. =====\n", cfg = cfg)
   invisible(sample_flow)
 }

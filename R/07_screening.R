@@ -1,8 +1,4 @@
-# Generated from the reviewed v8.28 production source.
-# Original lines: 5453-5653.
-# Module role: Nested rough screening.
-# See docs/REFACTOR_AUDIT.md for the exact transformation record.
-
+# Rank candidate variables within training data.
 # 5) STAGE 1: ROUGH PRE-SCREEN
 # =============================================================================
 # Plain-English role: a fast first-pass filter. For every candidate variable
@@ -38,7 +34,7 @@ build_single_var_screen_df <- function(nm, X, impute_method = "median") {
 
 screen_binom_linear <- function(y, X, K = 5L, seed = 1L, eps = 1e-15,
                                 fold = NULL, weights = NULL, ridge_lambda = 1.0,
-                                glmnet_maxit = 1000000L, glmnet_thresh = 1e-5) {
+                                glmnet_maxit = 1000000L, glmnet_thresh = 1e-5, solver_cfg=NULL) {
   keep <- !is.na(y)
   if (!is.null(weights)) keep <- keep & is.finite(weights) & weights > 0
   y <- y[keep]; X <- X[keep, , drop = FALSE]
@@ -66,7 +62,7 @@ screen_binom_linear <- function(y, X, K = 5L, seed = 1L, eps = 1e-15,
   }
   ll0 <- logloss(y, p0, w)
   if (!is.finite(ll0) || ll0 <= 0) return(setNames(rep(NA_real_, ncol(X)), names(X)))
-
+  
   fit_predict <- function(Xtr, ytr, Xte, wtr) {
     mu_y <- wmean(ytr, wtr)
     if (length(unique(ytr)) < 2L || nrow(Xtr) < 5L) return(rep(mu_y, nrow(Xte)))
@@ -78,17 +74,21 @@ screen_binom_linear <- function(y, X, K = 5L, seed = 1L, eps = 1e-15,
     if (nc0 == 0L) return(rep(mu_y, nrow(Xte)))
     Xtr <- Xtr[, keep_cols, drop = FALSE]; Xte <- Xte[, keep_cols, drop = FALSE]
     wtr <- normalize_positive_weights(wtr, length(ytr), "binary screen training weights")
+    rough_fit <- function(x,y,weights,standardize,newx) {
+      args <- list(x=x,y=y,family="binomial",weights=weights,alpha=0,
+                   lambda=ridge_lambda,standardize=standardize,intercept=TRUE,
+                   thresh=glmnet_thresh,maxit=glmnet_maxit)
+      if (glmnet_solver_policy(solver_cfg,"rough_screen_binary")=="builtin")
+        return(do.call(glmnet::glmnet,args))
+      run_glmnet_policy(args,solver_cfg,"rough_screen_binary",cv=FALSE,newx=newx)
+    }
     if (nc0 == 1L) {
       xs_mu <- wmean(Xtr[, 1], wtr)
       xs_sd <- sqrt(sum(wtr * (Xtr[, 1] - xs_mu)^2) / sum(wtr))
       if (!is.finite(xs_sd) || xs_sd <= 0) return(rep(mu_y, nrow(Xte)))
       ztr <- (Xtr[, 1] - xs_mu) / xs_sd; zte <- (Xte[, 1] - xs_mu) / xs_sd
       Ztr <- cbind(value = ztr, .glmnet_pad = 0); Zte <- cbind(value = zte, .glmnet_pad = 0)
-      fit1 <- tryCatch(glmnet::glmnet(
-        x = Ztr, y = ytr, family = "binomial", weights = wtr,
-        alpha = 0, lambda = ridge_lambda, standardize = FALSE,
-        intercept = TRUE, thresh = glmnet_thresh, maxit = glmnet_maxit),
-        error = function(e) NULL)
+      fit1 <- tryCatch(rough_fit(Ztr,ytr,wtr,FALSE,Zte),error=function(e) NULL)
       if (is.null(fit1)) return(rep(NA_real_, nrow(Xte)))
       pr <- tryCatch(as.numeric(stats::predict(
         fit1, newx = Zte, type = "response", s = ridge_lambda)),
@@ -96,18 +96,14 @@ screen_binom_linear <- function(y, X, K = 5L, seed = 1L, eps = 1e-15,
       if (is.null(pr) || !all(is.finite(pr))) return(rep(NA_real_, nrow(Xte)))
       return(pr)
     }
-    fit <- tryCatch(glmnet::glmnet(
-      x = Xtr, y = ytr, family = "binomial", weights = wtr,
-      alpha = 0, lambda = ridge_lambda, standardize = TRUE,
-      intercept = TRUE, thresh = glmnet_thresh, maxit = glmnet_maxit),
-      error = function(e) NULL)
+    fit <- tryCatch(rough_fit(Xtr,ytr,wtr,TRUE,Xte),error=function(e) NULL)
     if (is.null(fit)) return(rep(NA_real_, nrow(Xte)))
     pr <- tryCatch(as.numeric(stats::predict(
       fit, newx = Xte, type = "response", s = ridge_lambda)),
       error = function(e) NULL)
     if (is.null(pr) || !all(is.finite(pr))) rep(NA_real_, nrow(Xte)) else pr
   }
-
+  
   vapply(names(X), function(nm) {
     if (grepl("(_missA|_miss97)$", nm)) return(NA_real_)
     Xnm <- tryCatch(build_single_var_screen_df(nm, X, impute_method = "median"),
@@ -147,7 +143,7 @@ screen_gauss_linear <- function(y, X, K = 5L, seed = 1L,
   }
   mse0 <- mse(y, y0, w)
   if (!is.finite(mse0) || mse0 <= 0) return(setNames(rep(NA_real_, ncol(X)), names(X)))
-
+  
   vapply(names(X), function(nm) {
     col <- X[[nm]]
     if (is.matrix(col)) { if (ncol(col) == 1L) col <- col[, 1] else return(NA_real_) }
