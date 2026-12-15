@@ -1,0 +1,35 @@
+# File:          att_ba_773f222d__hrs_w4_F10_no_exposure_lasso.csv
+# Generated:     2026-12-12 22:25:37 EST
+# Base name:     att_balance_unselected_top.csv
+# Outcome:       family=HoursWorked, wave=4, member=NA
+# Run ID:        2026-12-10_181202__pid6380
+# Pipeline seed: 1
+# Pipeline ver.: v8.45_final_R17
+# Script MD5:    df3e66115bb9143d174998710427e471
+# Analysis spec: 23d8c378f11323b5406aa72b346a5699
+# Run config:    27de3245f76da48dc8ea0b5225f49f8f
+# Run label:     F10_no_exposure_lasso
+# Outcome def:   mortality-inclusive outcome; NDIDD19Y/NDIDD19M month-timed before IYEAR4/IMONTH4 for interviewed respondents; no-interview deaths on or before the latest complete interview month in the wave file are classified before the fieldwork endpoint assigned observed zero when classified pre-outcome; unconditional current weekly hours in questionnaire-qualifying jobs (>=10 h/week), capped at 120; Contribution to US labor supply with active-duty military, including those recorded overseas without an interview at 39.43 assigned weekly hours; documented zeros: nonresident/institutionalized/incarcerated/deceased; unresolved status: interviewed respondents keep their reported outcome, non-interviewed contributions missing; fixed cohort, not BLS LFPR
+# R version:     4.4.1
+# Package vers.: haven=2.5.4;dplyr=1.2.1;purrr=1.2.2;SuperLearner=2.0.29;glmnet=4.1.8;survey=4.4.2;ranger=0.16.0;xgboost=1.7.8.1;Matrix=1.7.4;earth=5.3.3;mgcv=1.9.1;nnet=7.3.19;e1071=1.7.14
+"variable","smd_pre","smd_post","abs_smd_pre","abs_smd_post","max_abs_smd","balance_error","n_folds_in_final_design","reason_not_adjusted","n_folds","n_candidates_scanned","n_unadjusted_above_threshold","rank"
+"TST90659",3.39811371418586,3.57472803558599,3.39811371418586,3.57472803558599,3.57472803558599,,0,"never screened (prefilter or exclusion)",5,5589,606,1
+"TST90782",0.990099805784045,2.54984517091749,0.990099805784045,2.54984517091749,2.54984517091749,,0,"never screened (prefilter or exclusion)",5,5589,606,2
+"H1RI22O3",1.57527097279801,2.16398383852115,1.57527097279801,2.16398383852115,2.16398383852115,,0,"never screened (prefilter or exclusion)",5,5589,606,3
+"H1RX22I3",1.459143314574,1.49100308995802,1.459143314574,1.49100308995802,1.49100308995802,,0,"never screened (prefilter or exclusion)",5,5589,606,4
+"H1HR8E",-1.58147407877894,-1.42018266254537,1.58147407877894,1.42018266254537,1.58147407877894,,0,"never screened (prefilter or exclusion)",5,5589,606,5
+"H1HR8D",-1.80342211218355,-1.39689019572542,1.80342211218355,1.39689019572542,1.80342211218355,,0,"never screened (prefilter or exclusion)",5,5589,606,6
+"BST90825",1.74639463898489,1.07319956163718,1.74639463898489,1.07319956163718,1.74639463898489,,0,"never screened (prefilter or exclusion)",5,5589,606,7
+"H1HR8B",0.457414247981271,1.04606335261405,0.457414247981271,1.04606335261405,1.04606335261405,,0,"never screened (prefilter or exclusion)",5,5589,606,8
+"BST90666",0.566576329039991,0.90246895253754,0.566576329039991,0.90246895253754,0.90246895253754,,0,"never screened (prefilter or exclusion)",5,5589,606,9
+"BST90819",-0.368711852751027,-0.853336908694287,0.368711852751027,0.853336908694287,0.853336908694287,,0,"never screened (prefilter or exclusion)",5,5589,606,10
+"H1HR3K",-0.56054623154973,-0.83573099357622,0.56054623154973,0.83573099357622,0.83573099357622,,0,"never screened (prefilter or exclusion)",5,5589,606,11
+"H1RI33C1",-0.390835596293634,-0.831084954902739,0.390835596293634,0.831084954902739,0.831084954902739,,0,"never screened (prefilter or exclusion)",5,5589,606,12
+"BST90826",-0.732190050467079,-0.810317461622021,0.732190050467079,0.810317461622021,0.810317461622021,,0,"never screened (prefilter or exclusion)",5,5589,606,13
+"EL_H1FP11_1",-0.120296685882359,-0.748141683142966,0.120296685882359,0.748141683142966,0.748141683142966,,0,"never screened (prefilter or exclusion)",5,5589,606,14
+"H1RX22E3",0.520600555077695,0.712308657383944,0.520600555077695,0.712308657383944,0.712308657383944,,0,"never screened (prefilter or exclusion)",5,5589,606,15
+"BST90672",0.497991609582257,0.687292712959764,0.497991609582257,0.687292712959764,0.687292712959764,,0,"never screened (prefilter or exclusion)",5,5589,606,16
+"EL_H1GI16",0.643197588901517,0.662662337299523,0.643197588901517,0.662662337299523,0.662662337299523,,0,"never screened (prefilter or exclusion)",5,5589,606,17
+"TST90671",1.0657215580038,0.657640740126996,1.0657215580038,0.657640740126996,1.0657215580038,,0,"never screened (prefilter or exclusion)",5,5589,606,18
+"BST90700",-0.410727414286785,-0.614899581593918,0.410727414286785,0.614899581593918,0.614899581593918,,0,"never screened (prefilter or exclusion)",5,5589,606,19
+"H1RI33C2",-0.382213990765778,-0.596743419421987,0.382213990765778,0.596743419421987,0.596743419421987,,0,"never screened (prefilter or exclusion)",5,5589,606,20

@@ -1,0 +1,37 @@
+# File:          nuis_val__hrs_w4_F10_no_exposure_lasso.csv
+# Generated:     2026-12-12 20:57:40 EST
+# Base name:     nuisance_outer_validation_summary.csv
+# Outcome:       family=HoursWorked, wave=4, member=NA
+# Run ID:        2026-12-10_181202__pid6380
+# Pipeline seed: 1
+# Pipeline ver.: v8.45_final_R17
+# Script MD5:    df3e66115bb9143d174998710427e471
+# Analysis spec: 23d8c378f11323b5406aa72b346a5699
+# Run config:    27de3245f76da48dc8ea0b5225f49f8f
+# Run label:     F10_no_exposure_lasso
+# Outcome def:   mortality-inclusive outcome; NDIDD19Y/NDIDD19M month-timed before IYEAR4/IMONTH4 for interviewed respondents; no-interview deaths on or before the latest complete interview month in the wave file are classified before the fieldwork endpoint assigned observed zero when classified pre-outcome; unconditional current weekly hours in questionnaire-qualifying jobs (>=10 h/week), capped at 120; Contribution to US labor supply with active-duty military, including those recorded overseas without an interview at 39.43 assigned weekly hours; documented zeros: nonresident/institutionalized/incarcerated/deceased; unresolved status: interviewed respondents keep their reported outcome, non-interviewed contributions missing; fixed cohort, not BLS LFPR
+# R version:     4.4.1
+# Package vers.: haven=2.5.4;dplyr=1.2.1;purrr=1.2.2;SuperLearner=2.0.29;glmnet=4.1.8;survey=4.4.2;ranger=0.16.0;xgboost=1.7.8.1;Matrix=1.7.4;earth=5.3.3;mgcv=1.9.1;nnet=7.3.19;e1071=1.7.14
+"section","nuisance","metric","value","sd_across_folds","min_across_folds","max_across_folds"
+"outer_fold_ensemble_loss","Q","Q_outer_mse",0.0254626636711831,0.00130204377508574,0.0241253146739693,0.0268516019014267
+"outer_fold_ensemble_loss","Q","Q_outer_brier",,,,
+"outer_fold_ensemble_loss","g","g_outer_brier",0.097916765769636,0.00465971154920439,0.0932346257572215,0.103871084122401
+"outer_fold_ensemble_loss","g","g_outer_logloss",0.321008343086618,0.0152300926109599,0.305948367894921,0.341223620182482
+"outer_fold_ensemble_loss","pi","pi_outer_brier",0.133073460640514,0.00773260593984768,0.121536373858923,0.141492896992936
+"outer_fold_ensemble_loss","pi","pi_outer_logloss",0.435372607381845,0.0187279982919342,0.406858793062747,0.456272657518689
+"outer_fold_ensemble_loss","g_uncalibrated","g_uncalibrated_outer_brier",0.097916765769636,0.00465971154920439,0.0932346257572215,0.103871084122401
+"outer_fold_ensemble_loss","pi_uncalibrated","pi_uncalibrated_outer_brier",0.133073460640514,0.00773260593984768,0.121536373858923,0.141492896992936
+"outer_fold_ensemble_loss","g_uncalibrated","g_uncalibrated_outer_logloss",0.321008343086618,0.0152300926109599,0.305948367894921,0.341223620182482
+"outer_fold_ensemble_loss","pi_uncalibrated","pi_uncalibrated_outer_logloss",0.435372607381845,0.0187279982919342,0.406858793062747,0.456272657518689
+"overall_calibration","g","calibration_intercept",0.145585940976111,,,
+"overall_calibration","g","calibration_slope",1.09738428043355,,,
+"overall_calibration","pi","calibration_intercept",0.551106105876452,,,
+"overall_calibration","pi","calibration_slope",0.65109287910805,,,
+"overall_weighted_prediction_loss","g","uncalibrated_brier",0.098176131929014,,,
+"overall_weighted_prediction_loss","g","uncalibrated_logloss",0.321821040376903,,,
+"overall_weighted_prediction_loss","g","active_preclip_brier",0.098176131929014,,,
+"overall_weighted_prediction_loss","g","active_preclip_logloss",0.321821040376903,,,
+"overall_weighted_prediction_loss","pi","uncalibrated_brier",0.133288835684687,,,
+"overall_weighted_prediction_loss","pi","uncalibrated_logloss",0.43581345900076,,,
+"overall_weighted_prediction_loss","pi","active_preclip_brier",0.133288835684687,,,
+"overall_weighted_prediction_loss","pi","active_preclip_logloss",0.43581345900076,,,

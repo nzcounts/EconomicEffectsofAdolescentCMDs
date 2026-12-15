@@ -1,0 +1,21 @@
+# File:          att_ov_425dea5c__hrs_w4_F10_no_exposure_lasso.csv
+# Generated:     2026-12-12 22:41:04 EST
+# Base name:     att_overlap_by_wave1_cesd_band.csv
+# Outcome:       family=HoursWorked, wave=4, member=NA
+# Run ID:        2026-12-10_181202__pid6380
+# Pipeline seed: 1
+# Pipeline ver.: v8.45_final_R17
+# Script MD5:    df3e66115bb9143d174998710427e471
+# Analysis spec: 23d8c378f11323b5406aa72b346a5699
+# Run config:    27de3245f76da48dc8ea0b5225f49f8f
+# Run label:     F10_no_exposure_lasso
+# Outcome def:   mortality-inclusive outcome; NDIDD19Y/NDIDD19M month-timed before IYEAR4/IMONTH4 for interviewed respondents; no-interview deaths on or before the latest complete interview month in the wave file are classified before the fieldwork endpoint assigned observed zero when classified pre-outcome; unconditional current weekly hours in questionnaire-qualifying jobs (>=10 h/week), capped at 120; Contribution to US labor supply with active-duty military, including those recorded overseas without an interview at 39.43 assigned weekly hours; documented zeros: nonresident/institutionalized/incarcerated/deceased; unresolved status: interviewed respondents keep their reported outcome, non-interviewed contributions missing; fixed cohort, not BLS LFPR
+# R version:     4.4.1
+# Package vers.: haven=2.5.4;dplyr=1.2.1;purrr=1.2.2;SuperLearner=2.0.29;glmnet=4.1.8;survey=4.4.2;ranger=0.16.0;xgboost=1.7.8.1;Matrix=1.7.4;earth=5.3.3;mgcv=1.9.1;nnet=7.3.19;e1071=1.7.14
+"variable","band","n_treated","n_control","suppressed_small_cell","weighted_share_treated","share_of_treated_weight","share_of_control_att_weight","g_treated_median","g_control_median","control_att_weight_ess","control_odds_p99","control_odds_max_top_coded","min_cell"
+"MHSum_W1","[0,10)",250,6180,FALSE,0.0359139167987141,0.119130094608115,0.160085061996623,0.0604795089694995,0.040739342587443,2626.26518699931,0.154121013394357,0.292636140305361,10
+"MHSum_W1","[10,16)",520,3170,FALSE,0.131401309205967,0.237789743116614,0.250897961875044,0.144883147389778,0.123398045169534,1309.38531895329,0.446735426529507,0.970648030512712,10
+"MHSum_W1","[16,19)",330,850,FALSE,0.279216902798192,0.151093906604023,0.140723220071135,0.267471970267881,0.235213376197827,279.185448909034,0.857037705633956,1.84560752381866,10
+"MHSum_W1","[19,30)",810,980,FALSE,0.450023172118412,0.368608521741649,0.329492406514038,0.436152869852154,0.380225551105105,416.702724698004,2.2757288980171,3.50294075762505,10
+"MHSum_W1","[30,Inf]",240,110,FALSE,0.692260977426016,0.11703946540517,0.113056919357823,0.687623643913529,0.641500589471384,38.4004916858425,8.48531563479545,9.23291775392043,10
+"MHSum_W1","missing",10,60,FALSE,0.146196095881274,0.00633826852442872,0.0057444301853367,0.120245475408801,0.0974093686148168,23.2845417124517,0.424540682489715,0.424540682489715,10

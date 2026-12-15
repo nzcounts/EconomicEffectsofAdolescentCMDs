@@ -1,0 +1,25 @@
+# File:          select_33ffb153__hrs_w4_F10_no_exposure_lasso.csv
+# Generated:     2026-12-12 20:57:25 EST
+# Base name:     selection_jaccard.csv
+# Outcome:       family=HoursWorked, wave=4, member=NA
+# Run ID:        2026-12-10_181202__pid6380
+# Pipeline seed: 1
+# Pipeline ver.: v8.45_final_R17
+# Script MD5:    df3e66115bb9143d174998710427e471
+# Analysis spec: 23d8c378f11323b5406aa72b346a5699
+# Run config:    27de3245f76da48dc8ea0b5225f49f8f
+# Run label:     F10_no_exposure_lasso
+# Outcome def:   mortality-inclusive outcome; NDIDD19Y/NDIDD19M month-timed before IYEAR4/IMONTH4 for interviewed respondents; no-interview deaths on or before the latest complete interview month in the wave file are classified before the fieldwork endpoint assigned observed zero when classified pre-outcome; unconditional current weekly hours in questionnaire-qualifying jobs (>=10 h/week), capped at 120; Contribution to US labor supply with active-duty military, including those recorded overseas without an interview at 39.43 assigned weekly hours; documented zeros: nonresident/institutionalized/incarcerated/deceased; unresolved status: interviewed respondents keep their reported outcome, non-interviewed contributions missing; fixed cohort, not BLS LFPR
+# R version:     4.4.1
+# Package vers.: haven=2.5.4;dplyr=1.2.1;purrr=1.2.2;SuperLearner=2.0.29;glmnet=4.1.8;survey=4.4.2;ranger=0.16.0;xgboost=1.7.8.1;Matrix=1.7.4;earth=5.3.3;mgcv=1.9.1;nnet=7.3.19;e1071=1.7.14
+"fold_1","fold_2","n_fold_1","n_fold_2","n_intersection","n_union","jaccard"
+1,2,331,255,149,437,0.340961098398169
+1,3,331,268,143,456,0.31359649122807
+1,4,331,416,177,570,0.310526315789474
+1,5,331,395,186,540,0.344444444444444
+2,3,255,268,141,382,0.369109947643979
+2,4,255,416,154,517,0.297872340425532
+2,5,255,395,177,473,0.374207188160677
+3,4,268,416,138,546,0.252747252747253
+3,5,268,395,177,486,0.364197530864198
+4,5,416,395,200,611,0.327332242225859

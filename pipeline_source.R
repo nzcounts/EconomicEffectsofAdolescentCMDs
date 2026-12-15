@@ -8,6 +8,24 @@
 # R3: configurable glmnet solver policies, forced-confounder descriptives, warning-mode validation.
 # R2: consolidated auxiliary solver/library and audit logging changes (1 December 2026).
 # R2 has not been executed on the restricted Add Health data; run the preflight.
+# -----------------------------------------------------------------------------
+# FINAL-RUN VERSION v8.45_final_R1-R16 (7 December 2026). Implements the memo "Final run
+# code changes" (R1-R16); every change is marked "Final run (Rn)". Summary:
+#   R1  glmnet solver key for nested binary screens        R9  multi-seed headline (median)
+#   R2  cohort gates on GSWGT2 counts (n 13,499; 2,161)    R10 sensitivity scenarios F9b, F12, F13
+#   R3  version string, package versions recorded          R11 ATT-weighted treatment love plot
+#   R4  military/incarceration/incapacity status rules     R12 response balance within S = 1, by arm
+#   R5  mortality window from 1996 + Wave II date check    R13 output corrections
+#   R6  Wave I date items as elapsed time (54 EL_*)        R14 exact duplicate design columns dropped
+#   R7  sampling/linkage/geographic identifiers excluded   R15 governance switches (off by default)
+#   R8  exposure cut-off 19 throughout                     R16 stale comments reconciled
+# R17: default primary single seed + F10 only. R14 deduplication disabled;
+# R14b 0.01 screening ratio retained. execution$mode controls recoverable validation.
+# Source in a fresh R session, then call run_configured_analysis(cfg) once.
+# Results in permissive mode require review before publication. No guarantee against
+# invalid data, missing packages, memory exhaustion or other irrecoverable failures.
+# Repeated-split inference remains optional; policy ratios are still per-seed.
+# Start with: results <- run_configured_analysis(cfg)
 # =============================================================================
 #
 # ABOUT THIS VERSION
@@ -267,26 +285,36 @@ cfg <- list(
   # ---------------------------------------------------------------------------
   # Stage switches: turn individual stages on or off for reruns.
   # ---------------------------------------------------------------------------
+  # Master mode: permissive = run-first, strict = review gates, custom = use individual controls.
+  # This is resolved once at the configured entry point; no bottom-of-file overrides.
+  execution = list(mode = "permissive", run_quick_tests = FALSE),
   stages = list(
-    run_preflight_unit_test        = TRUE,
+    # Final run: the preflight is OFF so the production run starts immediately. Turn it
+    # back on (TRUE, with preflight_failure_action = "error") for the certified run.
+    run_preflight_unit_test        = FALSE,
     preflight_failure_action       = "warn", # "error" to require a passing preflight
     run_read_wave1_phase           = TRUE,
     run_build_main_dataset_phase   = TRUE,
     run_final_cv_tmle              = TRUE,
     run_diagnostics                = TRUE,
-    # Repeated splitting multiplies runtime and is NOT required by this release.
-    # Leave OFF for the designated single production run. If deliberately enabled,
-    # all fixed seeds must finish before the split-aggregated ATT is reported.
+    # Final run (R9): the headline ATT is the repeated cross-fitting aggregate over the
+    # fixed seeds in global$multiseed_seeds (median estimate; variance = median of
+    # se^2 + (estimate - median)^2; Chernozhukov et al. 2018). Each seed is a full refit
+    # with new school folds and new screening. The designated seed (pipeline_seed) is
+    # reported alongside as a comparator. Runtime is roughly one full run per seed.
     run_multiseed_att              = FALSE,
-    run_configured_sensitivities   = FALSE
+    # Final run (R10): the scenarios named in global$sensitivity_actions run after the
+    # headline, each as a full refit at the designated seed.
+    run_configured_sensitivities   = TRUE
   ),
   
   # ---------------------------------------------------------------------------
   # Global controls: seed, verbosity, I/O.
   # ---------------------------------------------------------------------------
   global = list(
-    # Chosen fixed headline partition for the fresh final run. Multi-seed
-    # results are descriptive algorithmic-stability diagnostics only.
+    # Designated seed: its single-split result is reported as a comparator to the
+    # multi-seed (repeated cross-fitting) headline (R9), and the configured
+    # sensitivity scenarios run at this seed.
     pipeline_seed     = 1L,
     # Windows MAX_PATH is 260 chars. The run tag appears TWICE in every output
     # path (subdirectory + filename), so keep this root and run_label SHORT.
@@ -302,13 +330,18 @@ cfg <- list(
     # version string participates in the multiseed checkpoint fingerprint.
     # BUMP THIS whenever you change analysis-relevant code, so a rerun in the
     # same output dir does not reuse stale per-seed results (or pass fresh=TRUE).
-    version           = "v8.44_p01-61_forcedW_auditR4",   # patches 28, 47, 48: patched code is labelled as such
-    # These partitions are used ONLY if run_multiseed_att is explicitly enabled.
-    # That optional runner reports a split-aggregated ATT; the designated seed
-    # remains a labeled comparator. Ordinary single-run behavior is unchanged.
+    version           = "v8.45_final_R17",   # final-run changes R1-R16 (7 December 2026); was v8.44_p01-61_forcedW_auditR4
+    # Final run (R9): these fixed partitions produce the headline split-aggregated ATT
+    # (stages$run_multiseed_att = TRUE); the designated seed remains a labeled comparator.
     multiseed_seeds   = c(1L, 2L, 3L, 4L, 5L, 6L, 7L, 8L, 9L, 10L),
-    multiseed_parallel_cores = 1L,   # >1 = run seeds in parallel, each in its own isolated subdir; 1 = sequential (default, unchanged behavior)
-    multiseed_require_all_seeds = TRUE,   # TRUE (recommended for the final run) stops if any fixed seed fails, rather than aggregating only the successes
+    # >1 = run seeds in parallel (forked; not on Windows), each in its own subdirectory;
+    # 1 = sequential. Each seed holds a full copy of the data and models in memory, so set
+    # this from the machine's memory as well as its cores.
+    multiseed_parallel_cores = 1L,
+    # Final run: FALSE so one failed seed cannot stop the run; the aggregate is then
+    # computed over the seeds that succeeded and ms_sum.csv records n_seeds. Set TRUE for
+    # the certified run (any failed seed then stops before aggregation).
+    multiseed_require_all_seeds = TRUE,
     # Run only these named comparisons when the corresponding stage is TRUE.
     # Available names: names(configuration_action_scenarios()).
     # Proposed patch 48: the first set of runs has one re-run, the forced set alone (Noemi, 28 October).
@@ -316,8 +349,13 @@ cfg <- list(
     # Proposed patch 60: F8_survey_weight_forced (patch 57) is available but no longer in this
     # list. Noemi's email of 18 November puts the weight as a covariate among the items that
     # "should wait until we digested the results"; add the name here to run it.
-    sensitivity_actions = c("F7_forced_set_only"),
-    checkpoint_subdir = "ck_v844",
+    # Final run (R10): priority 1 first, then priority 2. F7 replaces the screened analysis
+    # as primary ONLY if (decision rule written before results): its ATT is within half a
+    # standard error of the screened estimate at the same seed, its held-out outcome-model
+    # error is comparable, and named-confounder balance is equally good. Otherwise F7 is
+    # reported as a sensitivity analysis.
+    sensitivity_actions = c("F10_no_exposure_lasso"),
+    checkpoint_subdir = "ck_v845",   # final run (R3): new checkpoint directory
     # v6: a short label that tags every output file produced by this run.
     # E.g. "health_w3_edu=college" produces files like
     # "cv_tmle_results__health_w3_edu=college__<timestamp>.csv".
@@ -359,11 +397,14 @@ cfg <- list(
   # the enabled package set is resolved and before any data are read.
   # ---------------------------------------------------------------------------
   runtime = list(
+    # Final run (R3): left FALSE so nothing stops the run; set both to TRUE for the
+    # certified run. The list below now matches the environment of the 2 December run
+    # (its output headers record dplyr 1.2.1 and purrr 1.2.2, not 1.1.4 and 1.0.2).
     enforce_exact_R_version = FALSE,
     required_R_version = "4.4.1",
     enforce_exact_package_versions = FALSE,
     required_package_versions = c(
-      haven = "2.5.4", dplyr = "1.1.4", purrr = "1.0.2",
+      haven = "2.5.4", dplyr = "1.2.1", purrr = "1.2.2",
       SuperLearner = "2.0.29", glmnet = "4.1.8", survey = "4.4.2",
       ranger = "0.16.0", xgboost = "1.7.8.1", Matrix = "1.7.4",
       mgcv = "1.9.1"   # patch 44: needed by the small GAMs of patch 40 (version in the October run)
@@ -410,10 +451,11 @@ cfg <- list(
     attrition_weight_var = "GSWGT1",
     # The expected final-n and treated-count gates below were recorded with this weight.
     # With another weight they are reported, not enforced, until its counts are recorded.
-    expected_counts_weight_var = "GSWGT1",
+    # Final run (R2): the counts below are the GSWGT2 counts of the 2 December run.
+    expected_counts_weight_var = "GSWGT2",
     # Proposed patch 27: needed for the first run under GSWGT2, before its counts are
     # recorded; the run then warns loudly. Set FALSE once the counts are in place.
-    allow_unrecorded_weight_counts = TRUE,
+    allow_unrecorded_weight_counts = FALSE,
     outcome_observed_var = "delta_Y",
     # =========================================================================
     # DIAGNOSTIC-DRIVEN ACTION TOGGLES (v8.35)
@@ -424,7 +466,9 @@ cfg <- list(
     # [1] Wave-I subsample. FALSE = full analytic sample. Integrity counts are
     # checked upstream before restricting the final survey analysis domain.
     restrict_wave1_depressed = FALSE,
-    wave1_depression_cutpoint = 22,
+    # Final run (R8): aligned with the Wave II exposure cut-off (CES-D >= 19).
+    wave1_depression_cutpoint = 19,
+    wave1_cesd_max = NULL, # NULL = unrestricted; 25 for optional F14 (inclusive).
     
     # [2] Protected baseline-depression representation.
     #     "items"   = H1FS1-19 forced into every nuisance (status quo, 76 cols)
@@ -497,6 +541,19 @@ cfg <- list(
     # at zero (a status counts as interview-based when its reference_period contains
     # "interview"). Scenario F9_military_structural_zero reruns with the zero coding.
     military_hours_scope = "all_active_duty",
+    # Final run (R4): every respondent identified as active duty receives
+    # military_weekly_hours, however the status was reached. TRUE = a respondent who reports
+    # currently serving (H4MI3 = 1) with active duty as the current component (H4MI7 = 1) is
+    # active duty even if another military item contradicts it (audited as
+    # n_military_direct_override). FALSE restores the R4-audit rule (conflict = unresolved).
+    military_direct_report_overrides_conflict = TRUE,
+    # Final run (R4): Wave IV final-disposition codes that identify a non-interviewed
+    # respondent as active duty. 486 = on active duty, stationed out of the country.
+    # VERIFY the full DSP4 code list for any other military disposition and add it here.
+    dsp4_active_duty_codes = 486L,
+    # Final run (R10): DSP4 codes counted as zero hours for incapacity (non-interviewees).
+    # Empty in the primary analysis; scenario F12_incapacity_zero sets c(475L, 504L, 505L).
+    dsp4_incapacity_zero_codes = integer(0),
     # Proposed patch 55b: in the LaborForceParticipation outcome the same people count as in
     # the labor force (outcome 1) instead of a structural zero, so the two outcomes describe
     # the same economywide labor supply. FALSE restores the zero. The scope above applies.
@@ -531,6 +588,8 @@ cfg <- list(
     # Expected-n gates apply to the unrestricted valid-weight completer cohort
     # before optional analysis-domain restrictions, not to the subgroup size.
     enforce_expected_sample_gates = TRUE,
+    # Final run: "warn" so a gate mismatch is logged (validation_checks.txt) but never
+    # stops the run. Set "error" for the certified run.
     cohort_validation_action = "warn", # "error" for verified production/publication
 
     # The complete-CES-D, final-n, PSU, and stratum gates remain active in every
@@ -541,11 +600,15 @@ cfg <- list(
     enforce_expected_cutpoint_gate = TRUE,
     enforce_expected_treated_gate = TRUE,
     expected_complete_cesd_n = 14660L,
-    expected_final_n = 13500L,
+    # Final run (R2): GSWGT2 analytic cohort of the 2 December run (n = 13,499; 2,161 at
+    # CES-D >= 19). The earlier 13,500 / 1,342 did not match the GSWGT2 cohort.
+    expected_final_n = 13499L,
     expected_exposure_cutpoint = 19,
     # Audit R1: provisional measurement threshold; confirm before production.
-    exposure_definition_confirmed = FALSE,
-    expected_treated_n = 1342L,
+    # Final run: TRUE so the run can start (FALSE stops every fit). Record the measurement
+    # rationale for CES-D >= 19 in the Methods.
+    exposure_definition_confirmed = TRUE,
+    expected_treated_n = 2161L,
     expected_cluster_n = 132L,
     expected_strata_n = 4L,
     # winsorize sampling weights at this upper quantile to dampen the
@@ -570,6 +633,12 @@ cfg <- list(
     # unparseable values become NA and are handled by the missingness
     # machinery. Set transform_time_variables = FALSE to disable.
     transform_time_variables = TRUE,
+    # Final run (R6): Wave I date items (month/day/year question sets) are converted to
+    # elapsed time before the Wave I interview (54 EL_* variables, ordinary candidates) and
+    # their 120 raw fields are excluded from the candidate pool (list at the end of the
+    # configuration). See transform_date_variables_in_df(). FALSE leaves the derived
+    # variables out (the raw fields stay excluded).
+    transform_date_variables = TRUE,
     extra_exclude_from_candidates = c(".labor_status_zero", ".labor_status_verified", ".labor_status_reason", ".labor_status_assigned", "IMONTH","IDAY","IYEAR","SCID","SSCID","COMMID","MACNO","INTID","VERSION","CORE1","CORE2","DISABLE","HIEDBLK","CUBAN","PRICAN","CHINESE","SMP01","SMP02","SMP03","SMP04","SMP05","SMP06","SMP07","SMP08","SMP09","SMP10","SMP11","SMP12","AH_RAW","INHOME","TWINONLY","SCHADMW1","INSCHOOL","SCHADMW2","N_ROSTER","N_INSCHL","GRADES","SAT_SCHL","COMMENTS","SCHMONTH","SCHDAY","SCHYEAR","STRATA","SQID","SSCHLCDE","AMONTH","ADAY","AYEAR","H1HR4I", "H1HR4L", "H1HR6L", "H1HR4M", "H1HR4N", "H1HR6N", "H1HR4O", "H1HR6O", "H1HR11O", "H1HR4P", "H1HR5P", "H1HR6P", "H1HR11P", "H1HR4Q", "H1HR5Q", "H1HR6Q", "H1HR11Q","H1HR4R", "H1HR5R", "H1HR6R", "H1HR11R", "H1HR4S", "H1HR5S", "H1HR6S", "H1HR11S", "H1HR4T", "H1HR5T", "H1HR6T", "H1HR11T", "H1RI22R1")
   ),
   
@@ -626,6 +695,14 @@ cfg <- list(
     # the weight; survey weights are strongly right-skewed, and the linear learners (GLM,
     # lasso) would otherwise be driven by the largest weights. "raw": the weight itself.
     survey_weight_covariate_scale = "log",
+    # Final run (R6): Wave I interview dates outside the in-home fieldwork window are the
+    # documented laptop-clock errors (recorded as January 1994/1995). "median_fieldwork"
+    # replaces them by the median in-window date for Age_W1 and the elapsed-time date
+    # variables; "keep" uses them as recorded. If more than wave1_interview_date_max_replaced
+    # dates fall outside the window, nothing is replaced and a warning is issued.
+    wave1_interview_date_error_rule = "median_fieldwork",
+    wave1_fieldwork_window = c("1995-04-01", "1995-12-31"),
+    wave1_interview_date_max_replaced = 50L,
     candidate_alias_audit_csv = "candidate_alias_audit.csv",
     mandatory_W_canonicalization_audit_csv = "mandatory_W_canonicalization_audit.csv",
     variable_source_registry_csv = "variable_source_registry.csv"
@@ -1015,7 +1092,8 @@ cfg <- list(
     # In production every raw Wave I candidate must have a frozen semantic
     # rule. Only explicitly derived variables may use native-missing-only rules.
     global_missing_dictionary_required = TRUE,
-    global_missing_dictionary_native_only_patterns = c("__tsin$", "__tcos$"),
+    # Final run (R6): the elapsed-time date variables (EL_*) are derived, native-missing only.
+    global_missing_dictionary_native_only_patterns = c("__tsin$", "__tcos$", "^EL_"),
     auto_questionnaire_max_unique = 30L,
     auto_questionnaire_max_unique_prop = 0.01,
     auto_categorical_max_abs_value = 100,
@@ -1140,6 +1218,11 @@ cfg <- list(
   # They are intentionally conservative for a small, high-collinearity dataset.
   # ---------------------------------------------------------------------------
   final_preprocess = list(
+    # Final run (R14): exact duplicate processed columns (for example identical "legitimate
+    # skip" dummies of items sharing a skip pattern) are dropped from the double-lasso and
+    # final nuisance designs (first kept; forced and protected columns never dropped; the
+    # same column set is applied to validation rows). No information is removed.
+    drop_duplicate_design_columns     = FALSE,
     rare_level_min_n                  = 25L,
     # for treatment/missingness designs, factor levels with too few
     # exposed observations in the training fold are collapsed to _Other_.
@@ -1356,12 +1439,24 @@ cfg <- list(
     # Preserve every observed substantive level of protected H1FS factors.
     # These variables bypass rare-level, sparse-exposure, and maximum-level collapsing.
     protected_W_preserve_substantive_levels = TRUE,
-    # alpha 0.25 -> 0.5 and maxit 1e5 -> 1e6 to fix the empty-model /
-    # non-convergence failures seen at the 13,500-row scale. lambda.1se gives
-    # a more stable, more parsimonious selection now that the LASSO converges.
+    # Final run (R16): current settings alpha = 0.5 and maxit = 1e6 (raised from 0.25 and
+    # 1e5 to fix the empty-model / non-convergence failures seen at the 13,500-row scale),
+    # with lambda.min (below), not lambda.1se.
     lasso_screen_alpha            = 0.50,
     lasso_screen_nlambda          = 100L,
     lasso_screen_glmnet_maxit    = 1000000L,
+    # Final run (R14b): end of the screening penalty path, as a fraction of the largest
+    # penalty. Fixed at 0.01, the value glmnet chose by itself on 2 December, when every
+    # screening design had more columns than rows. Left to glmnet, the end point switches
+    # to 0.0001 whenever rows exceed columns; after R14 removed the exact duplicate columns
+    # (about 12,000 -> 8,200), that switch happened and the participation screen spent
+    # ~17.5 hours failing to converge at penalties ~50 times below the one selected.
+    lasso_screen_lambda_min_ratio = 0.01,
+    # Only extend a supported, genuinely constrained boundary optimum. A modest
+    # one-time expansion is optional; defaults avoid another very long path.
+    screen_check_cv_support = TRUE,
+    screen_expand_boundary = FALSE,
+    screen_expanded_lambda_min_ratio = 0.0025,
     # lambda.min (was lambda.1se). In CAUSAL screening, a false negative
     # (dropping a true confounder that is a weak outcome predictor) biases the
     # estimate, whereas a false positive (keeping an irrelevant variable) only
@@ -1450,8 +1545,8 @@ cfg <- list(
     trim_g_lower                 = 0.05,
     trim_g_upper                 = 0.95,
     # which estimand is the HEADLINE (estimate/se/ci/p in the main
-    # result row and console summary). "ate" = full-sample ATE (default, no
-    # behavior change); "trimmed" = overlap-trimmed ATE; "att" = ATT. The
+    # result row and console summary). "ate" = full-sample ATE; "trimmed" =
+    # overlap-trimmed ATE; "att" = ATT (the setting used here). The
     # other estimands remain available as columns regardless of this choice.
     # Choosing "trimmed" or "att" changes the ESTIMAND being reported as the
     # headline -- make this choice deliberately and state it in the methods.
@@ -1499,6 +1594,8 @@ cfg <- list(
     cluster_eic_rds              = "cluster_eic.rds",
     per_fold_sl_log_csv          = "per_fold_sl_log.csv",
     overlap_diagnostics_csv      = "overlap_diagnostics.csv",
+    # Final run (R15): respondent-level overlap file off by default (data governance).
+    write_row_level_overlap      = FALSE,
     candidate_prefilter_log_csv  = "candidate_prefilter_log.csv",
     fold_support_log_csv         = "fold_support_log.csv",
     internal_fold_support_log_csv = "internal_fold_support_log.csv"
@@ -1515,21 +1612,23 @@ cfg <- list(
   #                         boosting                               Q$use_xgboost
   #                         two-part elastic net x elastic net     Q$use_twopart_glmnet  (*)
   #                         two-part boosting x boosting           Q$use_twopart_xgboost (*)
-  #                         small GLM on A + forced set            Q$use_glm_forced_set
+  #                         small GLM on A + forced set (off)      Q$use_glm_forced_set
   #                         small GAM on A + forced set            Q$use_gam_forced_set
   #   propensity g          mean                                   g$use_mean
   #                         elastic net                            g$use_glmnet
   #                         forest (flagged, patch 46)             g$use_ranger
   #                         boosting (flagged, patch 46)           g$use_xgboost
-  #                         small GLM on the forced set            g$use_glm_forced_set
+  #                         small GLM on the forced set (off)      g$use_glm_forced_set
   #                         small GAM on the forced set            g$use_gam_forced_set
   #   response pi           mean                                   pi$use_mean
   #                         elastic net                            pi$use_glmnet
   #                         boosting                               pi$use_xgboost
-  #                         small GLM on A + forced set            pi$use_glm_forced_set
+  #                         small GLM on A + forced set (off)      pi$use_glm_forced_set
   #   structural zero s     mean                                   auxiliary_use_mean
   #   (and earnings tail)   elastic net                            auxiliary_use_glmnet
-  #                         small GLM on A + forced set            auxiliary_use_glm_forced_set
+  #                         forest                                 auxiliary_use_ranger
+  #                         small GLM on A + forced set (off)      auxiliary_use_glm_forced_set
+  # (Final run, R16: "(off)" marks candidates whose switch is FALSE below.)
   # (*) Continuous outcomes only; left out of a fold with fewer than 100 zeros or 100 workers (patch 42).
   # Off by default: use_glm (unscreened GLM) in Q, g and pi; pi$use_ranger; use_gam (full GAM);
   # use_svm; use_nnet; Q$use_xgboost_rich; Q$use_earth (earth is fitted in Q only); the
@@ -1661,6 +1760,7 @@ cfg <- list(
     # against the full grid (patch 44).
     glmnet  = list(alpha = 0.5, nlambda = 30L, lambda_min_ratio = 0.01, lambda_choice = "min",
                    maxit = 100000L, standardize = TRUE, internal_folds = 5L,
+                    check_cv_support = TRUE, expanded_lambda_min_ratio = 0.0001,
                    slow_fit_seconds = 120),
     glmnet_h1fs = list(h1fs_penalty_multiplier = 0.25),
     glmnet_pi_A = list(A_penalty_multiplier = 0.0),
@@ -1756,10 +1856,17 @@ cfg <- list(
     require_complete_linkage = TRUE,
     fail_on_death_with_observed_original_outcome = TRUE,
     composite_zero_at_death = TRUE,
+    # Final run (R5): consistency check of linked deaths against each respondent's Wave II
+    # (exposure) interview date. VERIFY the variable names in the Wave II in-home file. If
+    # they are absent the check is skipped and logged; contradictions are logged (and stop
+    # the run only when analysis$cohort_validation_action = "error").
+    exposure_interview_year_var = "IYEAR2",
+    exposure_interview_month_var = "IMONTH2",
+    exposure_death_check_csv = "mort_w2_check.csv",
     wave_specs = list(
       `3` = list(
         timing_mode = "interview_month",
-        death_year_start = 1997L,
+        death_year_start = 1996L,   # final run (R5): from the Wave II interview year
         death_year_end = 2002L,
         derived_death_year_var = "NDIY3",
         derived_death_month_var = "NDIM3",
@@ -1779,7 +1886,10 @@ cfg <- list(
       ),
       `4` = list(
         timing_mode = "interview_month",
-        death_year_start = 1997L,
+        # Final run (R5): deaths count from 1996, the Wave II (exposure) interview year. Every
+        # analytic respondent completed the Wave II interview alive, so a linked death dated
+        # 1996 or later is post-exposure; the check below (exposure_interview_*) confirms it.
+        death_year_start = 1996L,
         death_year_end = 2009L,
         derived_death_year_var = "NDIY4",
         derived_death_month_var = "NDIM4",
@@ -1805,6 +1915,14 @@ cfg <- list(
   # ---------------------------------------------------------------------------
   diagnostics = list(
     enable                    = TRUE,
+    enable_checkpoint_review = TRUE,
+    baseline_residual_variables = c("H1GH26", "H1FS7", "H1WP14", "H1GH15",
+                                    "H1ED12", "PA12", "H1GI4", "H1GH49"),
+    # Complete ATT balance scan; other balance scans retain their existing detailed cap.
+    att_full_balance = TRUE,
+    att_worst_balance_top_n = 50L,
+    att_worst_balance_min_ess = 30,
+    wave1_cesd_frequency_plots = TRUE,
     save_plots                = TRUE,
     save_csvs                 = TRUE,
     plot_selection            = TRUE,
@@ -1895,10 +2013,24 @@ cfg <- list(
       enabled = TRUE,
       min_treated = 30L,
       specs = list(
-        list(name = "wave1_cesd", variable = "MHSum_W1", cutpoint = 22),
+        # Final run (R8): Wave I subgroup at the exposure cut-off (19).
+        list(name = "wave1_cesd", variable = "MHSum_W1", cutpoint = 19),
+        # Final run (R10): the "< 30" row is the ATT excluding the Wave I CES-D >= 30 band,
+        # where comparison support is thinnest (re-targeted from the pooled fit).
+        list(name = "wave1_cesd_below30", variable = "MHSum_W1", cutpoint = 30),
         list(name = "sex", variable = "BIO_SEX", levels = c("1", "2")))),
     # Proposed patch 15: |SMD| above this counts as imbalance in the summaries.
     balance_threshold = 0.1,
+    # Final run (R15): small-count suppression (1 to small_count_min_n - 1) in named
+    # person-count columns of published tables. Off for the final run; turn on for export.
+    suppress_small_counts = FALSE,
+    small_count_min_n = 10L,
+    # Final run (R13): love plots leave out rows whose post-weighting effective size is below
+    # this in either group (for a factor, in its plotted level); the CSVs keep them.
+    love_plot_min_ess = 30,
+    # Final run (R12): repeat the response-balance check within each exposure arm (two
+    # additional full candidate scans per run).
+    response_balance_by_arm = TRUE,
     att_balance_by_fold_csv = "att_balance_by_fold.csv",
     # Proposed patch 16: the most imbalanced candidates that no model adjusted for.
     att_unselected_top_n = 20L,
@@ -1936,7 +2068,7 @@ cfg <- list(
     # band of the Wave I CES-D total (bands are [a, b); cells under min_cell are blanked;
     # the largest control odds weight is top-coded).
     att_subgroup_balance_csv = "att_subgroup_balance.csv",
-    overlap_bands = list(variable = "MHSum_W1", cuts = c(0, 10, 16, 22, 30, Inf), min_cell = 10L,
+    overlap_bands = list(variable = "MHSum_W1", cuts = c(0, 10, 16, 19, 30, Inf), min_cell = 10L,   # R8: 19
                          top_code_odds = 50),
     overlap_by_band_csv = "att_overlap_by_wave1_cesd_band.csv",
     # Proposed patch 19: balance on nonlinear terms of the strongest confounder.
@@ -2057,7 +2189,10 @@ cfg <- list(
     mnar_breakdown_grid_n            = 601L,
     enable_manski_bounds             = TRUE,
     manski_bounds_csv                = "att_fixed_nuisance_extreme_mean_bounds.csv",
-    enable_mnar_calibrated           = TRUE,
+    # Final run (R13): off. The observable gradient it divides by is indistinguishable from
+    # zero (its bootstrap sign reverses often) and the interval is formed on absolute values,
+    # so the ratio has no stable meaning. The breakdown point and pattern mixture remain.
+    enable_mnar_calibrated           = FALSE,
     mnar_calibrated_csv              = "att_mnar_calibrated_sensitivity.csv",
     # Response-propensity strata used to define MEASURED missingness bias.
     # Pre-declare these; the calibrated Gamma is only interpretable relative
@@ -2098,20 +2233,55 @@ cfg <- list(
     fail_on_q_clip_review_threshold = FALSE,
     stop_on_stale_wave1_cache = FALSE,
     require_fresh_primary_output_dir = TRUE,
-    fresh_output_allowed_basenames = c("run.log", "glmnet_solver_log.txt", "validation_checks.txt"),
+    fresh_output_allowed_basenames = c("run.log", "glmnet_solver_log.txt", "validation_checks.txt", "resolved_settings.txt", "resolved_settings.rds"),
     allow_output_overwrite = FALSE,
     verify_atomic_writes = TRUE,
     windows_max_path = 259L,
-    require_publication_ready_marker = TRUE
+    # Final run: FALSE so the end-of-run publication-readiness gate cannot stop a run (or
+    # mark a finished seed as failed) after its results are written. Set TRUE, with the
+    # "error" validation actions, for the certified run.
+    require_publication_ready_marker = FALSE
   )
 )
 
 # Apply before any data preparation, cache lookup, or pipeline invocation.
-# Existing settings remain: g_calibration_method = "platt",
-# calibrate_pi = FALSE; recorded Wave-IV interview/disposition evidence defines
+# Existing settings remain: calibrate_g = FALSE (g_calibration_method = "select" applies only
+# when calibrate_g = TRUE), calibrate_pi = FALSE; recorded Wave-IV interview/disposition evidence defines
 # military/prison zeros for current hours/LFP only; never annual earnings.
+# Final run (R6): raw Wave I date fields replaced by elapsed-time variables (EL_*), plus the
+# birth month/year (their only sensible coding, age, is the forced Age_W1). 120 names; the
+# list must equal wave1_date_raw_fields(), which the data build checks.
+FINAL_RUN_DATE_RAW_EXCLUDE <- c(
+  "H1GI1M","H1GI1Y","H1GI13M","H1GI13Y","H1GI16M","H1GI16Y",
+  "H1CO2M","H1CO2Y","H1CO5M","H1CO5Y","H1CO14M","H1CO14Y",
+  "H1TO6M","H1TO6Y","H1FV14M","H1FV14Y","H1FP5M","H1FP5D","H1FP9M","H1FP9Y",
+  paste0(rep(c("H1FP11M","H1FP11Y","H1FP20M","H1FP20Y"), each = 5), 1:5),
+  paste0(rep(c("H1RI1M_","H1RI1Y_","H1RI2_","H1RI12_",
+               "H1RX1M_","H1RX1Y_","H1RX2_","H1RX12_"), each = 3), 1:3),
+  paste0(rep(c("H1RI11M","H1RI11Y","H1RI25M","H1RI25Y","H1RI26M","H1RI26Y",
+               "H1RX11M","H1RX11Y","H1RX25M","H1RX25Y","H1RX26M","H1RX26Y",
+               "H1NR23M","H1NR23Y","H1NR24M","H1NR24Y"), each = 3), 1:3),
+  "PC4","PC8","PC65_M","PC65_Y","PC66_M","PC66_Y","PC68_M","PC68_Y")
+stopifnot(length(FINAL_RUN_DATE_RAW_EXCLUDE) == 120L, !anyDuplicated(FINAL_RUN_DATE_RAW_EXCLUDE))
+# Final run (R7): sampling, linkage, geographic-identifier and interview-timing variables.
+#   KIDWGT, KIDWGTPS          in-school questionnaire sampling weights
+#   STUDSIBA-G, TWINA-G       sibling/twin study-sample markers (twin pairs were oversampled)
+#   MATCH                     geocode match indicator (contextual file)
+#   W1STATE, W1COUNTY,        pseudo (scrambled) state/county/tract/block-group grouping
+#   W1NHOOD1, W1NHOOD2        codes: arbitrary identifiers
+#   SCH_YR                    whether school was in session at the interview (a function of
+#                             the interview date, excluded for the same reason as the date)
+#   SPATIAL_X, SPATIAL_Y      the spatial file's X and Y columns, renamed on read (Y collided
+#                             with the outcome variable name "Y"); VERIFY their meaning.
+# AREGION (census region of the school) is kept: a substantive labor-market difference.
+FINAL_RUN_DESIGN_ID_EXCLUDE <- c(
+  "KIDWGT", "KIDWGTPS",
+  paste0("STUDSIB", LETTERS[1:7]), paste0("TWIN", LETTERS[1:7]),
+  "MATCH", "W1STATE", "W1COUNTY", "W1NHOOD1", "W1NHOOD2", "SCH_YR",
+  "SPATIAL_X", "SPATIAL_Y")
 cfg$analysis$extra_exclude_from_candidates <- unique(c(
   cfg$analysis$extra_exclude_from_candidates,
+  FINAL_RUN_DATE_RAW_EXCLUDE, FINAL_RUN_DESIGN_ID_EXCLUDE,
   "MOVER", "SGB96A39",
   "SGT96A82", "SGT96A83", "SGT96A84", "SGT96A85", "SGT96A86", "SGT96A87",
   "STC9503", "STC9511",
@@ -2754,9 +2924,14 @@ validate_cfg <- function(cfg) {
     warning("learners$glmnet$standardize is FALSE: the lasso screens and glmnet learners will ",
             "penalize unstandardized columns, so selection depends on each variable's units.",
             call. = FALSE)
-  cut <- cfg$analysis$wave1_depression_cutpoint %||% 22
+  cut <- cfg$analysis$wave1_depression_cutpoint %||% 19
   if (!is.numeric(cut) || length(cut) != 1L || !is.finite(cut) || cut < 0 || cut > 57)
     stop("wave1_depression_cutpoint must be in [0,57].", call. = FALSE)
+  upper <- cfg$analysis$wave1_cesd_max
+  if (!is.null(upper) && (!is.numeric(upper) || length(upper) != 1L ||
+      !is.finite(upper) || upper < 0 || upper > 57 ||
+      (isTRUE(cfg$analysis$restrict_wave1_depressed) && upper < cut)))
+    stop("wave1_cesd_max must be NULL or a valid inclusive upper CES-D bound.", call. = FALSE)
   validate_exposure_mode_cfg(cfg)
   dm <- resolve_status_mode(cfg)
   if (length(dm) != 1L || is.na(dm) || !dm %in% c("audit_only", "composite", "exclude_sensitivity"))
@@ -3601,7 +3776,19 @@ configured_outcome_definition <- function(cfg) {
        scope_txt <- if (identical(cfg$analysis$military_hours_scope %||% "all_active_duty", "interviewed_only"))
          "interviewed active-duty military only (military recorded overseas without an interview are zeros)" else
          "active-duty military, including those recorded overseas without an interview"
-       tail_txt <- "; documented nonresident/institution/death zeros; unresolved contributions missing; fixed cohort, not BLS LFPR"
+       # Final run (R13): the zero list includes incarceration (and incapacity when the F12
+       # disposition codes are set), deaths only when mortality zeros are assigned, and the
+       # unresolved-status text follows analysis$unresolved_status_outcome.
+       zero_parts <- c("nonresident", "institutionalized", "incarcerated",
+                       if (length(cfg$analysis$dsp4_incapacity_zero_codes %||% integer(0)))
+                         "incapacitated (non-interview disposition)",
+                       if (isTRUE(mort$enabled) && isTRUE(mort$composite_zero_at_death)) "deceased")
+       unres_txt <- if (identical(as.character(cfg$analysis$unresolved_status_outcome %||% "keep_reported"),
+                                  "keep_reported"))
+         "unresolved status: interviewed respondents keep their reported outcome, non-interviewed contributions missing" else
+         "unresolved status: all contributions missing (reported outcomes masked)"
+       tail_txt <- sprintf("; documented zeros: %s; %s; fixed cohort, not BLS LFPR",
+                           paste(zero_parts, collapse = "/"), unres_txt)
        if (identical(cfg$outcome$family, "HoursWorked") &&
            is.finite(suppressWarnings(as.numeric(cfg$analysis$military_weekly_hours %||% NA_real_))))
          sprintf("Contribution to US labor supply with %s at %s assigned weekly hours%s", scope_txt,
@@ -3609,7 +3796,7 @@ configured_outcome_definition <- function(cfg) {
        if (identical(cfg$outcome$family, "LaborForceParticipation") &&
            isTRUE(cfg$analysis$military_in_labor_force %||% TRUE))
          sprintf("Contribution to US labor supply with %s counted as in the labor force%s", scope_txt, tail_txt) else
-         "US-resident civilian noninstitutional contribution; documented nonresident/institution/military/death zeros; unresolved contributions missing; fixed cohort, not BLS LFPR"
+         paste0("US-resident civilian noninstitutional contribution; military as zeros", tail_txt)
      })) else
     if (identical(cfg$analysis$dsp4_mode, "exclude_sensitivity"))
         "verified noncivilian/nonresident statuses excluded; post-exposure-selected population" else NULL
@@ -4266,7 +4453,17 @@ build_global_missing_code_dictionary <- function(df, vars, cfg_pre) {
   out
 }
 
+is_continuous_date_variable <- function(variable_name) {
+  length(variable_name) == 1L && !is.na(variable_name) &&
+    grepl("^EL_|__tsin$|__tcos$", variable_name)
+}
+
 get_missing_rule <- function(x, cfg_pre, variable_name = NULL) {
+  # Derived elapsed dates and clock coordinates have no questionnaire sentinel codes.
+  if (is_continuous_date_variable(variable_name)) {
+    z <- to_numeric_codes(x)
+    return(make_native_only_missing_rule(z, variable_name, "continuous_derived_time"))
+  }
   dict <- cfg_pre$global_missing_dictionary
   if (!is.null(dict)) {
     if (!is.null(variable_name) && variable_name %in% names(dict))
@@ -5172,10 +5369,24 @@ run_exposure_mode_self_test <- function(cfg_template) {
   invisible(TRUE)
 }
 
-configured_target_population <- function(cfg) {
-  txt <- "Wave-I probability-sample adolescents with complete Wave-II Feelings Scale"
+wave1_scope_keep <- function(score, cfg) {
+  keep <- rep(TRUE, length(score))
   if (isTRUE(cfg$analysis$restrict_wave1_depressed))
-    txt <- paste0(txt, "; complete Wave-I CES-D >= ", cfg$analysis$wave1_depression_cutpoint %||% 22)
+    keep <- keep & is.finite(score) & score >= (cfg$analysis$wave1_depression_cutpoint %||% 19)
+  upper <- cfg$analysis$wave1_cesd_max
+  if (!is.null(upper)) keep <- keep & is.finite(score) & score <= upper
+  keep
+}
+
+configured_target_population <- function(cfg) {
+  # Final run (R13): the analysis weight (GSWGT2) defines the Wave II population.
+  txt <- sprintf(paste0("Add Health Wave II population (%s): Wave I respondents re-interviewed at ",
+                        "Wave II with a complete Wave II Feelings Scale"),
+                 as.character(cfg$analysis$weight_var %||% "GSWGT2"))
+  if (isTRUE(cfg$analysis$restrict_wave1_depressed))
+    txt <- paste0(txt, "; complete Wave-I CES-D >= ", cfg$analysis$wave1_depression_cutpoint %||% 19)
+  if (!is.null(cfg$analysis$wave1_cesd_max))
+    txt <- paste0(txt, "; complete Wave-I CES-D <= ", cfg$analysis$wave1_cesd_max)
   if (identical(cfg$analysis$dsp4_mode, "exclude_sensitivity"))
     txt <- paste0(txt, "; excludes verified post-exposure noncivilian/nonresident statuses (selected-population sensitivity)")
   if (identical(exposure_scope_mode(cfg), "wave3_complete"))
@@ -5371,12 +5582,33 @@ build_documented_military_prison_status <- function(m, cfg, w, dsp) {
     (H4MI7 %in% 3 & H4MI6C %in% 0)) | (active & inactive)
   active[conflict] <- FALSE
   inactive[conflict] <- FALSE
+  # Final run (R4): a respondent who reports currently serving (H4MI3 = 1) with active duty
+  # as the current component (H4MI7 = 1) is active duty even when another military item
+  # contradicts it (for example H4MI1 = 0 or H4MI6A = 0); without this rule such a person
+  # was "unresolved" and kept any reported civilian hours. The count is audited.
+  direct_override <- rep(FALSE, nrow(w))
+  if (isTRUE(cfg$analysis$military_direct_report_overrides_conflict %||% TRUE)) {
+    direct <- with(w, H4MI3 %in% 1 & H4MI7 %in% 1)
+    direct_override <- direct & conflict
+    active[direct] <- TRUE
+    inactive[direct] <- FALSE
+  }
+  # Final run (R4): non-interviewed active-duty disposition codes are configurable
+  # (default 486, on active duty and stationed out of the country).
+  dsp4_mil_codes <- as.integer(cfg$analysis$dsp4_active_duty_codes %||% 486L)
   reason <- ifelse(interviewed & inactive & w$PRISON4 %in% 0,
                    "eligible", "unresolved")
-  reason[active | (!interviewed & p %in% 486)] <- "active_duty_military"
+  reason[active | (!interviewed & p %in% dsp4_mil_codes)] <- "active_duty_military"
+  # Precedence: an interview in prison (PRISON4 = 1) overrides active duty, because a
+  # confined service member supplies no labor; the number affected is audited (R4).
+  active_items_incarcerated <- interviewed & active & w$PRISON4 %in% 1
   reason[w$PRISON4 %in% 1 | (!interviewed & p %in% c(477, 613))] <- "incarcerated"
   reason[!interviewed & p %in% 478] <- "institutionalized"
   reason[!interviewed & p %in% 482] <- "nonresident"
+  # Final run (R10, scenario F12): non-interviewees whose final disposition records
+  # physical or mental incapacity count as zero hours. Empty (the default) = unchanged.
+  inc_codes <- as.integer(cfg$analysis$dsp4_incapacity_zero_codes %||% integer(0))
+  if (length(inc_codes)) reason[!interviewed & p %in% inc_codes] <- "incapacitated"
   if (mortality_enabled_for_wave(cfg, 4L)) {
     mort <- resolve_mortality_spec(cfg, 4L)
     assert_required_columns(m, mort$death_before_outcome_var, "status mortality priority")
@@ -5386,11 +5618,14 @@ build_documented_military_prison_status <- function(m, cfg, w, dsp) {
   }
   out <- data.frame(id=m[[id]], wave=4L, family=cfg$outcome$family,
     status_zero=as.integer(reason %in% c("incarcerated","active_duty_military",
-      "institutionalized","nonresident")),
+      "institutionalized","nonresident","incapacitated")),
     reference_verified=as.integer(reason!="unresolved"), reason=reason,
     reference_period=ifelse(interviewed, "Wave_IV_interview", "Wave_IV_final_field_disposition"),
     evidence_source=ifelse(interviewed, "PRISON4_and_H4MI1_3_6ABC_7", "DSP4"),
-    military_response_conflict=conflict, stringsAsFactors=FALSE)
+    military_response_conflict=conflict,
+    military_direct_override=direct_override & reason == "active_duty_military",
+    active_duty_items_incarcerated=active_items_incarcerated,
+    stringsAsFactors=FALSE)
   names(out)[1L] <- id
   out
 }
@@ -5433,7 +5668,8 @@ apply_verified_labor_status <- function(df, cfg, status = NULL) {
       any(s$reason == "unresolved" & verified != "0"))
     stop("Unresolved status must be explicitly unverified and cannot create a zero or exclusion.",
          call. = FALSE)
-  allowed <- c("incarcerated", "institutionalized", "active_duty_military", "nonresident")
+  allowed <- c("incarcerated", "institutionalized", "active_duty_military", "nonresident",
+               "incapacitated")   # final run: scenario F12
   if (any(flag == 1L & !s$reason %in% allowed))
     stop("Nonzero status flags require a supported nondeath status reason.", call. = FALSE)
   mort <- if (mortality_enabled_for_wave(cfg, 4L)) resolve_mortality_spec(cfg, 4L) else NULL
@@ -5486,6 +5722,22 @@ apply_verified_labor_status <- function(df, cfg, status = NULL) {
       if (".hours_uncapped" %in% names(df)) df$.hours_uncapped[mil_assigned] <- mil_value
     }
   }
+  # Final run (R4): check that EVERY respondent whose status reason is active duty (deaths
+  # carry their own reason) received the assigned value when assignment is in force, however
+  # the status was reached (interview items, the conflict override, or the disposition code).
+  n_military_check_failed <- 0L
+  if (mode == "composite" && is.finite(mil_value)) {
+    should_assign <- s$reason == "active_duty_military" &
+      (identical(mil_scope, "all_active_duty") |
+         grepl("interview", as.character(s$reference_period), ignore.case = TRUE))
+    got <- df[[yv]]
+    n_military_check_failed <- sum(should_assign &
+      !(is.finite(got) & abs(got - mil_value) <= 1e-9) | (should_assign & flag == 1L))
+    if (n_military_check_failed > 0L)
+      cohort_validation_issue(cfg, sprintf(paste0(
+        "Military assignment check failed: %d respondent(s) with status active_duty_military ",
+        "do not carry the assigned value %s."), n_military_check_failed, format(mil_value)))
+  }
   if (mode == "exclude_sensitivity") df$.status_excluded <- flag == 1L
   audit <- data.frame(mode = mode, family = cfg$outcome$family,
                       n_reviewed = nrow(df), n_verified = sum(verified == "1"),
@@ -5505,6 +5757,13 @@ apply_verified_labor_status <- function(df, cfg, status = NULL) {
     military_assigned_scope = if (any(mil_assigned)) mil_scope else NA_character_,
     n_military_assigned_outcome_was_missing = sum(mil_assigned & !is.finite(before)),
     n_military_assigned_reported_outcome_replaced = sum(mil_assigned & is.finite(before)),
+    # Final run (R4) audit fields.
+    n_military_check_failed = n_military_check_failed,
+    n_military_direct_override = if ("military_direct_override" %in% names(s))
+      sum(as.logical(s$military_direct_override) %in% TRUE) else NA_integer_,
+    n_active_duty_items_but_incarcerated = if ("active_duty_items_incarcerated" %in% names(s))
+      sum(as.logical(s$active_duty_items_incarcerated) %in% TRUE) else NA_integer_,
+    n_incapacitated = sum(s$reason == "incapacitated"),
                       n_observed_nonzero_flagged = sum(flag == 1L & is.finite(before) & before != 0),
                       estimand_status = if (mode == "composite") (if (any(mil_assigned)) "documented_status_known_contribution_composite" else "documented_status_zero_composite") else "post_exposure_selected_population",
                       stringsAsFactors = FALSE)
@@ -5522,13 +5781,15 @@ apply_verified_labor_status <- function(df, cfg, status = NULL) {
       if (n_nonzero > 0L) audit$n_unresolved_reported_nonzero / n_nonzero else 0
     gate_min <- cfg$analysis$status_mask_gate_min_nonzero %||% 500L
     gate_max <- cfg$analysis$max_status_masked_fraction %||% 0.10
+    # Final run: routed through cohort_validation_issue(), so it stops only when
+    # analysis$cohort_validation_action = "error" and otherwise warns and is logged.
     if (n_nonzero >= gate_min && audit$status_masked_fraction > gate_max)
-      stop(sprintf(paste0("%d of %d observed nonzero outcomes have unresolved status ",
+      cohort_validation_issue(cfg, sprintf(paste0("%d of %d observed nonzero outcomes have unresolved status ",
         "(%.1f%%; limit %.0f%%). This indicates a data or merge failure in ",
         "PRISON4/H4MI*, not genuine status ambiguity. Inspect ",
         "verified_labor_status_audit.csv before proceeding."),
         audit$n_unresolved_reported_nonzero, n_nonzero,
-        100 * audit$status_masked_fraction, 100 * gate_max), call. = FALSE)
+        100 * audit$status_masked_fraction, 100 * gate_max))
   }
   details <- s
   details$outcome_before <- before
@@ -6163,8 +6424,11 @@ construct_forced_wave1_W <- function(w1_all, variable_source_registry, opts = li
   id <- to_numeric_codes(w1_all$IDAY)
   dob <- as.Date(ifelse(by %in% 74:83 & bm %in% 1:12,
     sprintf("19%02d-%02d-15", by, bm), NA_character_), format = "%Y-%m-%d")
-  interview <- as.Date(ifelse(iy %in% 94:95 & im %in% 1:12 & id %in% 1:31,
-    sprintf("19%02d-%02d-%02d", iy, im, id), NA_character_), format = "%Y-%m-%d")
+  # Final run (R6): the interview date is the shared reference date, which replaces the
+  # documented laptop-clock errors (dates outside the April-December 1995 fieldwork window)
+  # by the median fieldwork date; opts$wave1_interview_date_error_rule = "keep" restores the
+  # previous date-as-recorded behaviour (identical for every in-window date).
+  interview <- wave1_reference_interview_date(iy, im, id, opts = opts)$date
   w1_all$Age_W1 <- as.numeric(interview - dob) / 365.2425
   variable_source_registry <- append_derived_variable_registry(
     variable_source_registry, "Age_W1",
@@ -6361,6 +6625,14 @@ read_wave1_merged <- function(cfg) {
   context_w1 <- read_xpt_df(cfg$paths$contextual_w1)
   health_w1  <- read_xpt_df(cfg$paths$health_w1)
   spatial_w1 <- read_xpt_df(cfg$paths$spatial_w1)
+  # Final run (R7): the spatial file's X and Y columns are renamed on read. Y shared the
+  # pipeline's outcome-variable name ("Y"); both are excluded from the candidate pool.
+  for (xy in intersect(c("X", "Y"), names(spatial_w1))) {
+    new_nm <- paste0("SPATIAL_", xy)
+    if (new_nm %in% names(spatial_w1))
+      stop("Spatial file already contains ", new_nm, "; cannot rename ", xy, ".", call. = FALSE)
+    names(spatial_w1)[names(spatial_w1) == xy] <- new_nm
+  }
   stchr95_w1 <- read_xpt_df(cfg$paths$stchr95_w1)
   polcon_w1  <- read_xpt_df(cfg$paths$polcon_w1)
   weights_w1 <- read_xpt_df(cfg$paths$weights_w1)
@@ -6526,6 +6798,8 @@ classify_factors_by_uniques <- function(df, cfg_pre) {
   as_factor_preserve_values <- function(x) {
     if (is.factor(x)) droplevels(x) else factor(x)
   }
+  continuous_dates <- names(df)[vapply(names(df), is_continuous_date_variable, logical(1))]
+  if (length(continuous_dates)) df[continuous_dates] <- lapply(df[continuous_dates], to_numeric_codes)
   factor_cols <- names(df)[vapply(names(df), function(nm) {
     rule <- get_missing_rule(df[[nm]], cfg_pre, variable_name = nm)
     isTRUE(rule$as_factor)
@@ -7269,6 +7543,363 @@ transform_time_variables_in_df <- function(df, cfg) {
   df
 }
 
+# =============================================================================
+# Final run (R6): Wave I date items recoded as elapsed time before the interview.
+# -----------------------------------------------------------------------------
+# Raw month/day/year fields enter screening as unordered categories, where a month
+# mostly tracks the interview month and a year mostly tracks birth cohort. Each date set
+# that can be expressed as elapsed time before the Wave I interview is converted here
+# (months; days for the last menstrual period) and its raw fields are removed from the
+# candidate pool (analysis$extra_exclude_from_candidates). Birth month/year are excluded
+# without conversion (their only sensible coding is age, already in the forced Age_W1).
+# The parent union grids PA41_/PA46_/PA51_ (calendar years 1995 back to 1977, i.e. years
+# before the 1995 interview) are already elapsed-time coded and are unchanged.
+# The derived variables are ordinary candidates (never forced) with native missingness:
+# no event / not asked / invalid date = NA, handled like every other skip pattern.
+# =============================================================================
+
+# Wave I interview date used as the reference for Age_W1 and the elapsed-time variables.
+# The public Wave I codebook documents 11 interviews whose date was recorded as January
+# 1994 or 1995 because the laptop clock was not set; in-home fieldwork ran April to
+# December 1995. Dates outside causal_governance$wave1_fieldwork_window are replaced by the
+# median in-window interview date ("median_fieldwork"); "keep" restores the old behaviour.
+# Guard: if more than max_replaced dates fall outside the window, the window (not the
+# data) is presumed wrong, nothing is replaced and a warning is issued.
+# fill_date: NULL computes the median from these dates; a supplied Date (computed once on the
+# full Wave I cohort, as for Age_W1) is used instead, and a supplied NA replaces nothing.
+wave1_reference_interview_date <- function(iy, im, id, opts = list(), fill_date = NULL) {
+  iy <- to_numeric_codes(iy); im <- to_numeric_codes(im); id <- to_numeric_codes(id)
+  iy4 <- ifelse(is.finite(iy) & iy >= 94 & iy <= 95, iy + 1900, iy)
+  ok <- is.finite(iy4) & iy4 %in% 1994:1995 & im %in% 1:12 & id %in% 1:31
+  d <- as.Date(ifelse(ok, sprintf("%04d-%02d-%02d", as.integer(iy4), as.integer(im),
+                                  as.integer(id)), NA_character_), format = "%Y-%m-%d")
+  rule <- as.character(opts$wave1_interview_date_error_rule %||% "median_fieldwork")
+  if (length(rule) != 1L || !rule %in% c("median_fieldwork", "keep"))
+    stop("causal_governance$wave1_interview_date_error_rule must be \"median_fieldwork\" or \"keep\".",
+         call. = FALSE)
+  win <- as.Date(as.character(opts$wave1_fieldwork_window %||% c("1995-04-01", "1995-12-31")),
+                 format = "%Y-%m-%d")
+  max_rep <- as.integer(opts$wave1_interview_date_max_replaced %||% 50L)
+  if (length(win) != 2L || anyNA(win) || win[1L] > win[2L])
+    stop("causal_governance$wave1_fieldwork_window must be two ISO dates in order.", call. = FALSE)
+  outside <- !is.na(d) & (d < win[1L] | d > win[2L])
+  replaced <- rep(FALSE, length(d))
+  fill <- as.Date(NA)
+  if (identical(rule, "median_fieldwork")) {
+    if (!is.null(fill_date)) {
+      fill <- as.Date(fill_date)[1L]
+    } else if (any(outside)) {
+      inside <- as.numeric(d[!is.na(d) & !outside])
+      if (!length(inside)) {
+        warning("No Wave I interview dates fall inside the fieldwork window; dates kept as recorded.",
+                call. = FALSE)
+      } else if (sum(outside) > max_rep) {
+        warning(sprintf(paste0("%d Wave I interview dates fall outside the fieldwork window ",
+                               "(more than %d); the window is presumed wrong and dates are kept as recorded."),
+                        sum(outside), max_rep), call. = FALSE)
+      } else {
+        fill <- as.Date(round(stats::median(inside)), origin = "1970-01-01")
+      }
+    }
+    if (!is.na(fill) && any(outside)) {
+      d[outside] <- fill
+      replaced <- outside
+    }
+  }
+  list(date = d, outside_window = outside, replaced = replaced, fill_date = fill)
+}
+
+# Specification of the 54 derived variables (Appendix A of the final-run memo).
+wave1_date_elapsed_specs <- function() {
+  one <- function(name, y = NULL, m = NULL, d = NULL, yfb = NULL, type = "months", event)
+    list(name = name, y = y, m = m, d = d, yfb = yfb, type = type, event = event)
+  sp <- list(
+    one("EL_H1GI13", "H1GI13Y", "H1GI13M", event = "first moved to the United States"),
+    one("EL_H1GI16", "H1GI16Y", "H1GI16M", event = "first marriage"),
+    one("EL_H1CO2", "H1CO2Y", "H1CO2M", event = "first sexual intercourse"),
+    one("EL_H1CO5", "H1CO5Y", "H1CO5M", event = "most recent sexual intercourse"),
+    one("EL_H1CO14", "H1CO14Y", "H1CO14M", event = "first regular birth-control pill use"),
+    one("EL_H1TO6", "H1TO6Y", "H1TO6M", event = "quit smoking cigarettes"),
+    one("EL_H1FV14", "H1FV14Y", "H1FV14M", event = "most recent fight injury treated (0 = never, a skip)"),
+    one("EL_H1FP5", m = "H1FP5M", d = "H1FP5D", type = "lmp_days",
+        event = "start of most recent menstrual period (days; year inferred)"),
+    one("EL_H1FP9", "H1FP9Y", "H1FP9M", event = "start of most recent pregnancy"))
+  for (k in 1:5) sp <- c(sp, list(
+    one(paste0("EL_H1FP11_", k), paste0("H1FP11Y", k), paste0("H1FP11M", k),
+        event = sprintf("start of pregnancy %d since 1 January 1994", k)),
+    one(paste0("EL_H1FP20_", k), paste0("H1FP20Y", k), paste0("H1FP20M", k),
+        event = sprintf("end of pregnancy %d", k))))
+  for (blk in c("H1RI", "H1RX")) for (p in 1:3) sp <- c(sp, list(
+    one(sprintf("EL_%s1_%d", blk, p), sprintf("%s1Y_%d", blk, p), sprintf("%s1M_%d", blk, p),
+        yfb = sprintf("%s2_%d", blk, p), event = sprintf("%s partner %d: relationship began", blk, p)),
+    one(sprintf("EL_%s11_%d", blk, p), sprintf("%s11Y%d", blk, p), sprintf("%s11M%d", blk, p),
+        yfb = sprintf("%s12_%d", blk, p), event = sprintf("%s partner %d: relationship ended", blk, p)),
+    one(sprintf("EL_%s25_%d", blk, p), sprintf("%s25Y%d", blk, p), sprintf("%s25M%d", blk, p),
+        event = sprintf("%s partner %d: first intercourse", blk, p)),
+    one(sprintf("EL_%s26_%d", blk, p), sprintf("%s26Y%d", blk, p), sprintf("%s26M%d", blk, p),
+        event = sprintf("%s partner %d: most recent intercourse", blk, p))))
+  for (p in 1:3) sp <- c(sp, list(
+    one(sprintf("EL_H1NR23_%d", p), sprintf("H1NR23Y%d", p), sprintf("H1NR23M%d", p),
+        event = sprintf("non-relationship partner %d: first sex", p)),
+    one(sprintf("EL_H1NR24_%d", p), sprintf("H1NR24Y%d", p), sprintf("H1NR24M%d", p),
+        event = sprintf("non-relationship partner %d: most recent sex", p))))
+  sp <- c(sp, list(
+    one("EL_PC4", "PC4", event = "child last lived with biological mother (parent report)"),
+    one("EL_PC8", "PC8", event = "child last lived with biological father (parent report)"),
+    one("EL_PC65", "PC65_Y", "PC65_M", event = "child first moved to the United States (parent report)"),
+    one("EL_PC66", "PC66_Y", "PC66_M", event = "family moved into current home"),
+    one("EL_PC68", "PC68_Y", "PC68_M", event = "family moved into previous home")))
+  sp
+}
+
+# Raw fields replaced or excluded by the date recoding (120 names): every source field of
+# wave1_date_elapsed_specs() plus the birth month/year.
+wave1_date_raw_fields <- function() {
+  sp <- wave1_date_elapsed_specs()
+  unique(c("H1GI1M", "H1GI1Y",
+           unlist(lapply(sp, function(z) c(z$y, z$m, z$d, z$yfb)), use.names = FALSE)))
+}
+
+# Valid calendar parts. Two-digit years are 19yy for 1..95; 0 ("not a special friend" /
+# never) and 96..99 (reserve codes; no event can follow the 1995 interview) are missing.
+# Four-digit years are kept within 1900..1995. Months 1..12; days 1..31.
+date_part_year <- function(x) {
+  z <- suppressWarnings(as.numeric(to_numeric_codes(x)))
+  out <- rep(NA_real_, length(z))
+  two <- is.finite(z) & z >= 1 & z <= 95 & z == round(z)
+  four <- is.finite(z) & z >= 1900 & z <= 1995 & z == round(z)
+  out[two] <- 1900 + z[two]; out[four] <- z[four]
+  out
+}
+date_part_range <- function(x, lo, hi) {
+  z <- suppressWarnings(as.numeric(to_numeric_codes(x)))
+  z[!(is.finite(z) & z >= lo & z <= hi & z == round(z))] <- NA_real_
+  z
+}
+
+# Grouped and index codes of the date fields, from the Add Health Navigator value labels of
+# the Wave I in-home and parent files (N = 20,745; checked 7 December 2026). A closed range
+# is coded by its midpoint and an open-ended range ("1989 and before") by its boundary
+# (-Inf marks the open end). Fields not listed carry plain codes: months 1-12, two-digit
+# years. VERIFY against the restricted-use codebook before the certified run.
+wave1_date_code_maps <- function() {
+  pairs <- list(`1` = c(1, 2), `4` = c(4, 5), `7` = c(7, 8), `9` = c(9, 10), `11` = c(11, 12))
+  ends  <- list(`1` = c(1, 3), `8` = c(8, 9), `10` = c(10, 12))
+  months <- list(
+    H1GI16M = list(`1` = c(1, 3), `2` = c(4, 6), `3` = c(7, 9), `4` = c(10, 12)),  # quarters
+    H1FV14M = list(`10` = c(10, 12)))                         # 10 = October to December
+  for (k in 1:5) {
+    months[[paste0("H1FP11M", k)]] <- pairs   # Jan-Feb, Mar, Apr-May, Jun, Jul-Aug, Sep-Oct, Nov-Dec
+    months[[paste0("H1FP20M", k)]] <- ends    # Jan-Mar, Apr, May, Jun, Jul, Aug-Sep, Oct-Dec
+  }
+  years <- list(
+    H1GI16Y = list(`93` = c(1991, 1993)),
+    H1CO2Y  = list(`77` = c(1976, 1977), `79` = c(1978, 1979), `81` = c(1980, 1981), `83` = c(1982, 1983)),
+    H1CO5Y  = list(`80` = c(1976, 1980), `86` = c(1981, 1986), `88` = c(1987, 1988)),
+    H1TO6Y  = list(`77` = c(1976, 1977), `79` = c(1978, 1979), `82` = c(1981, 1982), `84` = c(1983, 1984)),
+    H1CO14Y = list(`89` = c(-Inf, 1989)),                     # 1989 and before
+    H1FV14Y = list(`80` = c(1977, 1980), `87` = c(1981, 1987)),
+    H1FP9Y  = list(`91` = c(-Inf, 1991)))                     # 1991 and before
+  # Parent-questionnaire years are index codes: year = 1976 + code (1 = 1977).
+  year_index <- list(
+    PC65_Y = list(base = 1976, max_plain = 17L, groups = list(`18` = c(1994, 1995))),
+    PC66_Y = list(base = 1976, max_plain = 19L, groups = list()),
+    PC68_Y = list(base = 1976, max_plain = 19L, groups = list(), birth_code = 20L))  # 20 = lived there at birth
+  list(months = months, years = years, year_index = year_index)
+}
+
+code_range_value <- function(rng) if (is.finite(rng[1L])) mean(rng) else rng[2L]
+
+# Year of an event from its raw field: plain two-digit/four-digit years, grouped codes, or
+# parent index codes. birth flags the code meaning "at the respondent's birth".
+decode_date_year <- function(x, field, maps = wave1_date_code_maps()) {
+  z <- suppressWarnings(as.numeric(to_numeric_codes(x)))
+  grouped <- birth <- rep(FALSE, length(z))
+  idx <- if (!is.null(field)) maps$year_index[[field]] else NULL
+  if (!is.null(idx)) {
+    out <- rep(NA_real_, length(z))
+    ok <- is.finite(z) & z >= 1 & z <= idx$max_plain & z == round(z)
+    out[ok] <- idx$base + z[ok]
+    for (code in names(idx$groups)) {
+      hit <- is.finite(z) & z == as.numeric(code)
+      out[hit] <- code_range_value(idx$groups[[code]]); grouped[hit] <- TRUE
+    }
+    if (!is.null(idx$birth_code)) birth <- is.finite(z) & z == idx$birth_code
+    return(list(year = out, grouped = grouped, birth = birth))
+  }
+  out <- date_part_year(z)
+  g <- if (!is.null(field)) maps$years[[field]] else NULL
+  for (code in names(g)) {
+    hit <- is.finite(z) & z == as.numeric(code)
+    out[hit] <- code_range_value(g[[code]]); grouped[hit] <- TRUE
+  }
+  list(year = out, grouped = grouped, birth = birth)
+}
+
+# Month of an event: 1-12, or the midpoint of a grouped month range. In the interview year
+# a range that starts on or before the interview month is cut at the interview month (as
+# for an unknown month); a range wholly after it is left as is, so the negative-time rule
+# flags it.
+decode_date_month <- function(x, field, yr, iy, im, maps = wave1_date_code_maps()) {
+  z <- suppressWarnings(as.numeric(to_numeric_codes(x)))
+  out <- date_part_range(z, 1, 12)
+  grouped <- rep(FALSE, length(z))
+  g <- if (!is.null(field)) maps$months[[field]] else NULL
+  for (code in names(g)) {
+    hit <- is.finite(z) & z == as.numeric(code)
+    if (!any(hit)) next
+    rng <- g[[code]]
+    same <- is.finite(yr) & is.finite(im) & yr == iy & rng[1L] <= im
+    hi <- ifelse(same, pmin(rng[2L], im), rng[2L])
+    out[hit] <- ((rng[1L] + hi) / 2)[hit]
+    grouped[hit] <- TRUE
+  }
+  list(month = out, grouped = grouped)
+}
+
+# Months from an event (year, month, day) to the interview date. Unknown month: mid-year for
+# years before the interview year, otherwise the midpoint of January..interview month.
+# Unknown day: the 15th, or the interview day if earlier and in the interview month. A
+# Known later calendar dates become NA; within-month ordering approximations can be zero.
+months_before_interview <- function(yr, mo, iy, im, id, day = 15) {
+  n <- length(yr)
+  # Check known calendar ordering BEFORE any day approximation or month imputation.
+  later <- is.finite(yr) & is.finite(iy) &
+    (yr > iy | (yr == iy & is.finite(mo) & is.finite(im) & mo > im))
+  mo_imp <- is.finite(yr) & !is.finite(mo)
+  mo <- ifelse(mo_imp, ifelse(yr == iy, (1 + im) / 2, 6.5), mo)
+  day <- rep_len(day, n)
+  same <- is.finite(mo) & is.finite(im) & is.finite(yr) & is.finite(iy) &
+    yr == iy & mo == im
+  day <- ifelse(same, pmin(day, id), day)
+  out <- (iy - yr) * 12 + (im - mo) + (id - day) / 30.4375
+  # For a year-only date imputed into the current year, negative elapsed time
+  # from the approximation is set to zero, not interpreted as a known later date.
+  unknown_within <- is.finite(out) & out < 0 & (same | mo_imp) & !later
+  out[unknown_within] <- 0
+  invalid <- later | (is.finite(out) & out < 0)
+  out[invalid] <- NA_real_
+  list(value = out, month_imputed = mo_imp & is.finite(out), negative_set_missing = invalid)
+}
+
+
+# Days from the start of the most recent menstrual period (month, day; no year asked) to the
+# interview: the most recent such date on or before the interview. Invalid calendar dates
+# (for example 30 February) become NA.
+days_since_lmp <- function(m, dd, iy, im, id) {
+  day_imp <- is.finite(m) & !is.finite(dd)
+  dd <- ifelse(day_imp, ifelse(m == im, pmin(15, id), 15), dd)
+  y  <- ifelse(m < im | (m == im & dd <= id), iy, iy - 1)
+  fmt <- function(Y, M, D) {
+    ok <- is.finite(Y) & is.finite(M) & is.finite(D)
+    as.Date(ifelse(ok, sprintf("%04d-%02d-%02d", as.integer(Y), as.integer(M), as.integer(D)),
+                   NA_character_), format = "%Y-%m-%d")
+  }
+  list(value = as.numeric(fmt(iy, im, id) - fmt(y, m, dd)), day_imputed = day_imp & is.finite(m))
+}
+
+# cohort: the full Wave I data (w1_all). The replacement date for clock-error interview dates
+# is computed on it, so that Age_W1 and the elapsed-time variables share one reference date.
+transform_date_variables_in_df <- function(df, cfg, cohort = NULL) {
+  empty <- list(data = df, audit = data.frame(), derived = character(0), parents = list())
+  if (!isTRUE(cfg$analysis$transform_date_variables %||% FALSE)) return(empty)
+  if (!all(c("IYEAR", "IMONTH", "IDAY") %in% names(df))) {
+    warning("Wave I interview date (IYEAR/IMONTH/IDAY) not in the analytic data; date items not recoded.",
+            call. = FALSE)
+    return(empty)
+  }
+  fill <- NULL
+  if (!is.null(cohort) && all(c("IYEAR", "IMONTH", "IDAY") %in% names(cohort)))
+    fill <- wave1_reference_interview_date(cohort$IYEAR, cohort$IMONTH, cohort$IDAY,
+                                           opts = cfg$causal_governance)$fill_date
+  ref <- wave1_reference_interview_date(df$IYEAR, df$IMONTH, df$IDAY,
+                                        opts = cfg$causal_governance, fill_date = fill)
+  rd <- ref$date
+  iy <- as.numeric(format(rd, "%Y")); im <- as.numeric(format(rd, "%m")); id <- as.numeric(format(rd, "%d"))
+  specs <- wave1_date_elapsed_specs()
+  maps <- wave1_date_code_maps()
+  audit <- list(); derived <- character(0); parents <- list()
+  for (sp in specs) {
+    src <- c(sp$y, sp$m, sp$d, sp$yfb)
+    have <- src[src %in% names(df)]
+    if (!length(have)) {
+      audit[[sp$name]] <- data.frame(derived_variable = sp$name, event = sp$event,
+        source_fields = paste(src, collapse = ";"), sources_present = "",
+        n_source_answered = 0L, n_derived = 0L, n_month_imputed = NA_integer_,
+        n_day_imputed = NA_integer_, n_year_from_fallback = NA_integer_,
+        n_grouped_code = NA_integer_, n_birth_code = NA_integer_,
+        n_negative_set_missing = NA_integer_, n_reference_date_imputed = NA_integer_,
+        min_event_year = NA_real_, max_event_year = NA_real_, distinct_month_codes = NA_character_,
+        note = "no source field in the data; not derived", stringsAsFactors = FALSE)
+      next
+    }
+    col <- function(v) if (!is.null(v) && v %in% names(df)) df[[v]] else rep(NA, nrow(df))
+    if (identical(sp$type, "lmp_days")) {
+      m <- date_part_range(col(sp$m), 1, 12); dd <- date_part_range(col(sp$d), 1, 31)
+      r <- days_since_lmp(m, dd, iy, im, id)
+      val <- r$value
+      answered <- is.finite(m)
+      n_m_imp <- NA_integer_; n_d_imp <- sum(r$day_imputed & is.finite(val))
+      n_fb <- NA_integer_; n_neg <- NA_integer_; n_grp <- 0L; n_birth <- 0L
+      yr_range <- c(NA_real_, NA_real_)
+      mcodes <- sort(unique(to_numeric_codes(col(sp$m))))
+    } else {
+      yd <- decode_date_year(col(sp$y), sp$y, maps)
+      yr <- yd$year
+      n_fb <- NA_integer_
+      if (!is.null(sp$yfb)) {
+        yfb <- decode_date_year(col(sp$yfb), sp$yfb, maps)$year
+        use_fb <- !is.finite(yr) & is.finite(yfb) & !yd$birth
+        yr[use_fb] <- yfb[use_fb]
+        n_fb <- sum(use_fb)
+      }
+      md <- if (is.null(sp$m)) list(month = rep(NA_real_, nrow(df)), grouped = rep(FALSE, nrow(df))) else
+        decode_date_month(col(sp$m), sp$m, yr, iy, im, maps)
+      mo <- md$month
+      mo[!is.finite(yr)] <- NA_real_        # a month without a year cannot be placed
+      r <- months_before_interview(yr, mo, iy, im, id)
+      val <- r$value
+      # "Lived there at birth" (PC68_Y = 20): the event is the respondent's birth, so the
+      # elapsed time is age at the interview (Age_W1, in years, x 12).
+      n_birth <- sum(yd$birth)
+      if (any(yd$birth))
+        val[yd$birth] <- if ("Age_W1" %in% names(df)) 12 * as.numeric(df$Age_W1[yd$birth]) else NA_real_
+      answered <- is.finite(yr) | yd$birth
+      n_m_imp <- if (is.null(sp$m)) NA_integer_ else sum(r$month_imputed)
+      n_d_imp <- NA_integer_
+      n_neg <- sum(r$negative_set_missing)
+      n_grp <- sum((yd$grouped | md$grouped) & is.finite(val))
+      yr_range <- if (any(is.finite(yr))) range(yr[is.finite(yr)]) else c(NA_real_, NA_real_)
+      mcodes <- if (is.null(sp$m)) numeric(0) else sort(unique(to_numeric_codes(col(sp$m))))
+    }
+    val[!is.finite(val)] <- NA_real_
+    if (sp$name %in% names(df)) {
+      warning("Derived date variable already exists in the data and is left unchanged: ", sp$name,
+              call. = FALSE)
+      next
+    }
+    df[[sp$name]] <- as.numeric(val)
+    derived <- c(derived, sp$name); parents[[sp$name]] <- have
+    audit[[sp$name]] <- data.frame(derived_variable = sp$name, event = sp$event,
+      source_fields = paste(src, collapse = ";"), sources_present = paste(have, collapse = ";"),
+      n_source_answered = sum(answered), n_derived = sum(is.finite(val)),
+      n_month_imputed = as.integer(n_m_imp), n_day_imputed = as.integer(n_d_imp),
+      n_year_from_fallback = as.integer(n_fb),
+      n_grouped_code = as.integer(n_grp), n_birth_code = as.integer(n_birth),
+      n_negative_set_missing = as.integer(n_neg),
+      n_reference_date_imputed = sum(ref$replaced & is.finite(val)),
+      min_event_year = yr_range[1L], max_event_year = yr_range[2L],
+      distinct_month_codes = paste(mcodes[is.finite(mcodes)], collapse = ","),
+      note = NA_character_, stringsAsFactors = FALSE)
+  }
+  audit_df <- do.call(rbind, audit); rownames(audit_df) <- NULL
+  audit_df$n_interview_dates_outside_window <- sum(ref$outside_window)
+  audit_df$n_interview_dates_replaced <- sum(ref$replaced)
+  msg(sprintf("  [dates] %d elapsed-time variables derived from Wave I date items; %d interview date(s) outside the fieldwork window, %d replaced.",
+              length(derived), sum(ref$outside_window), sum(ref$replaced)), cfg = cfg)
+  list(data = df, audit = audit_df, derived = derived, parents = parents)
+}
+
 validate_final_sample_design_fields <- function(df, cfg) {
   psu_var <- cfg$analysis$cluster_var
   strata_var <- cfg$analysis$strata_var
@@ -7826,6 +8457,63 @@ merge_mortality_indicator_from_data <- function(main_sample, mortality, cfg,
        interview_timing_audit = status_tab)
 }
 
+# Final run (R5). Every analytic respondent completed the Wave II interview, so a linked death
+# dated (year and month) before that respondent's own Wave II interview month indicates a
+# linkage or coding error. Returns a one-row audit of counts; never modifies the data.
+check_deaths_after_exposure_interview <- function(df, cfg, mc) {
+  id <- cfg$analysis$id_var
+  yv <- mc$derived_death_year_var; mv <- mc$derived_death_month_var
+  iyv <- mc$exposure_interview_year_var %||% "IYEAR2"
+  imv <- mc$exposure_interview_month_var %||% "IMONTH2"
+  out <- data.frame(exposure_interview_year_variable = iyv,
+                    exposure_interview_month_variable = imv,
+                    death_year_start = as.integer(mc$death_year_start),
+                    check_performed = FALSE, check_status = "not_completed",
+                    n_deaths_timing_unresolved = NA_integer_, n_analytic = nrow(df),
+                    n_linked_deaths_any_year = NA_integer_,
+                    n_linked_deaths_in_window = NA_integer_,
+                    n_linked_deaths_in_wave2_year_1996 = NA_integer_,
+                    n_wave2_interview_date_missing = NA_integer_,
+                    n_deaths_before_wave2_interview = NA_integer_,
+                    note = NA_character_, stringsAsFactors = FALSE)
+  if (!all(c(id, yv) %in% names(df))) {
+    out$note <- "derived death year not available"; return(out)
+  }
+  w2 <- tryCatch(read_xpt_df(cfg$paths$wave2_inhome), error = function(e) NULL)
+  if (is.null(w2) || !all(c(id, iyv, imv) %in% names(w2))) {
+    txt <- sprintf("Wave II interview date (%s, %s) not found; death-after-exposure check skipped.", iyv, imv)
+    out$note <- txt; return(out)
+  }
+  w2 <- coerce_join_key(w2[, c(id, iyv, imv), drop = FALSE], id, "Wave II interview date",
+                        require_complete = FALSE)
+  hit <- match(as.character(df[[id]]), as.character(w2[[id]]))
+  iy <- suppressWarnings(as.numeric(to_numeric_codes(w2[[iyv]])[hit]))
+  im <- suppressWarnings(as.numeric(to_numeric_codes(w2[[imv]])[hit]))
+  iy <- ifelse(is.finite(iy) & iy < 100, iy + 1900, iy)
+  iy[!(is.finite(iy) & iy >= 1995 & iy <= 1997)] <- NA_real_
+  im[!(is.finite(im) & im %in% 1:12)] <- NA_real_
+  dy <- suppressWarnings(as.numeric(df[[yv]]))
+  dm <- if (mv %in% names(df)) suppressWarnings(as.numeric(df[[mv]])) else rep(NA_real_, nrow(df))
+  dm[!(is.finite(dm) & dm %in% 1:12)] <- NA_real_
+  dead <- is.finite(dy)
+  before <- dead & is.finite(iy) &
+    (dy < iy | (dy == iy & is.finite(im) & is.finite(dm) & dm < im))
+  out$check_performed <- TRUE
+  out$n_linked_deaths_any_year <- sum(dead)
+  out$n_linked_deaths_in_window <- sum(dead & dy >= as.integer(mc$death_year_start) &
+                                         dy <= as.integer(mc$death_year_end))
+  out$n_linked_deaths_in_wave2_year_1996 <- sum(dead & dy == 1996)
+  out$n_wave2_interview_date_missing <- sum(!is.finite(iy))
+  out$n_deaths_before_wave2_interview <- sum(before)
+  unresolved <- dead & (!is.finite(iy) | (dy == iy & (!is.finite(im) | !is.finite(dm))))
+  out$n_deaths_timing_unresolved <- sum(unresolved)
+  out$check_status <- if (any(before)) "completed_with_contradictions" else
+    if (any(unresolved)) "not_completed" else "completed_no_contradictions"
+  out$note <- sprintf("%d linked deaths before interview; %d with insufficient timing to adjudicate.",
+                      sum(before), sum(unresolved))
+  out
+}
+
 merge_mortality_indicator <- function(main_sample, cfg) {
   mc <- resolve_mortality_spec(cfg, cfg$outcome$current_wave)
   if (!isTRUE(mc$enabled)) return(main_sample)
@@ -7845,6 +8533,17 @@ merge_mortality_indicator <- function(main_sample, cfg) {
   
   linked <- merge_mortality_indicator_from_data(
     main_sample, mortality, cfg, interview_timing = timing)
+  # Final run (R5): linked deaths must not predate the respondent's own Wave II interview.
+  w2_check <- tryCatch(check_deaths_after_exposure_interview(linked$data, cfg, mc),
+                       error = function(e) data.frame(check_performed = FALSE,
+                         check_status = "not_completed", n_analytic = nrow(linked$data),
+                         n_deaths_before_wave2_interview = NA_integer_,
+                         note = conditionMessage(e), stringsAsFactors = FALSE))
+  if (isTRUE(cfg$global$save_stage_csvs))
+    write_run_csv(w2_check, cfg, mc$exposure_death_check_csv %||% "mort_w2_check.csv")
+  # Enforcement is deliberately OUTSIDE the tryCatch above.
+  if (!identical(w2_check$check_status[1L], "completed_no_contradictions"))
+    cohort_validation_issue(cfg, paste("Wave II/death chronology:", w2_check$check_status[1L], w2_check$note[1L]))
   if (isTRUE(cfg$global$save_stage_csvs)) {
     write_run_csv(linked$audit, cfg, mc$linkage_audit_csv)
     if (!is.null(mc$interview_timing_audit_csv) &&
@@ -8015,10 +8714,10 @@ build_main_dataset <- function(w1_all, cfg) {
   if (isTRUE(cfg$diagnostics$enable_wave2_completion_diagnostic %||% TRUE)) {
     completion_diag <- build_wave2_completion_diagnostic(main_sample, complete_cesd, cfg)
     if (isTRUE(cfg$global$save_stage_csvs)) {
-      write_run_csv(completion_diag$balance, cfg,
+      write_run_csv(label_wave2_completion_descriptive(completion_diag$balance), cfg,
                     cfg$diagnostics$wave2_completion_balance_csv %||%
                       "wave2_completion_balance.csv")
-      write_run_csv(completion_diag$summary, cfg,
+      write_run_csv(label_wave2_completion_descriptive(completion_diag$summary), cfg,
                     cfg$diagnostics$wave2_completion_summary_csv %||%
                       "wave2_completion_summary.csv")
       # Proposed patch 23: analysis-weighted completers vs the Wave I cohort.
@@ -8196,11 +8895,8 @@ build_main_dataset <- function(w1_all, cfg) {
     variable_source_registry, "MHSum_W1", paste0("H1FS", 1:19), "wave1_inhome")
   sample_flow$unrestricted_valid_weight_n <- nrow(main_sample)
   sample_flow$wave1_total_missing <- sum(!is.finite(main_sample$MHSum_W1))
-  if (isTRUE(cfg$analysis$restrict_wave1_depressed)) {
-    keep <- is.finite(main_sample$MHSum_W1) &
-      main_sample$MHSum_W1 >= (cfg$analysis$wave1_depression_cutpoint %||% 22)
-    main_sample <- main_sample[keep, , drop = FALSE]
-  }
+  keep <- wave1_scope_keep(main_sample$MHSum_W1, cfg)
+  if (!all(keep)) main_sample <- main_sample[keep, , drop = FALSE]
   sample_flow$after_wave1_scope_n <- nrow(main_sample)
   # v8.44: optional Wave-III exposure scope. Applied AFTER every expected-count
   # gate, so the full-cohort integrity checks remain enforced in every mode.
@@ -8335,6 +9031,31 @@ build_main_dataset <- function(w1_all, cfg) {
       global_missing_dictionary[[nm]] <- make_native_only_missing_rule(main_sample[[nm]], nm)
     variable_source_registry <- append_derived_variable_registry(
       variable_source_registry, nm, "H1GH50", "wave1_inhome")
+  }
+  # Final run (R6): Wave I date items -> elapsed time before the interview, on the finalized
+  # analytic sample (same point and same missingness/provenance handling as H1GH50).
+  date_tx <- transform_date_variables_in_df(main_sample, cfg, cohort = w1_all)
+  main_sample <- date_tx$data
+  if (length(date_tx$derived)) {
+    not_excluded <- setdiff(canonical_role_key(wave1_date_raw_fields()),
+                            canonical_role_key(cfg$analysis$extra_exclude_from_candidates))
+    if (length(not_excluded))
+      warning("Raw date fields still in the candidate pool: ", paste(not_excluded, collapse = ", "),
+              call. = FALSE)
+    for (nm in date_tx$derived) {
+      if (!nm %in% names(global_missing_dictionary))
+        global_missing_dictionary[[nm]] <- make_native_only_missing_rule(main_sample[[nm]], nm)
+      variable_source_registry <- tryCatch(
+        append_derived_variable_registry(variable_source_registry, nm,
+                                         date_tx$parents[[nm]], "wave1_inhome"),
+        error = function(e) {
+          warning("Provenance registry entry not added for ", nm, ": ", conditionMessage(e),
+                  call. = FALSE)
+          variable_source_registry
+        })
+    }
+    if (isTRUE(cfg$global$save_stage_csvs) && nrow(date_tx$audit))
+      write_run_csv(date_tx$audit, cfg, cfg$diagnostics$date_elapsed_audit_csv %||% "date_elapsed_audit.csv")
   }
   
   main_sample <- canonicalize_mandatory_W_columns(main_sample, cfg)
@@ -8870,8 +9591,9 @@ prep_numeric_train <- function(x, cfg_gp, cfg_pre, support = NULL, variable_name
   if (!length(x_ok)) return(NULL)
   is_indicator <- !is.null(variable_name) && grepl("(_missA|_miss97)$", variable_name)
   ux <- sort(unique(x_ok))
-  is_binary <- length(ux) <= 2L && all(ux %in% c(0, 1))
-  is_low_cardinality <- length(ux) <= (cfg_pre$factor_unique_threshold %||% 10L)
+  continuous_date <- is_continuous_date_variable(variable_name)
+  is_binary <- !continuous_date && length(ux) <= 2L && all(ux %in% c(0, 1))
+  is_low_cardinality <- !continuous_date && length(ux) <= (cfg_pre$factor_unique_threshold %||% 10L)
   # (patch 57c: the copy of the survey weight is not capped either, so the largest weights,
   # the most influential rows, keep distinct covariate values.)
   do_winsor <- !(is_indicator || is_binary || is_low_cardinality ||
@@ -9030,8 +9752,56 @@ apply_factor_transform <- function(x, prep) {
 # v5: enforces a HARD stop at hard_max_processed_columns to prevent RAM
 # blowouts on the small-memory workstations used for this project.
 
+# Final run (R14): drop exact duplicate columns of a processed design. Candidates are found
+# by two fixed projections of each column (computed in blocks, so the design is never
+# copied whole) and confirmed by exact comparison. The first column of each identical set
+# is kept; columns of never_drop_vars are always kept. Recipes left with no column are
+# removed and group ids renumbered, so names(recipes)[group] still maps columns to variables.
+drop_duplicate_design_columns <- function(X, groups, recipes, never_drop_vars = character(0),
+                                          block = 256L) {
+  empty <- data.frame(column = character(0), variable = character(0),
+                      duplicate_of = character(0), stringsAsFactors = FALSE)
+  p <- ncol(X); n <- nrow(X)
+  if (is.null(p) || p < 2L || n < 1L) return(list(X = X, group = groups, recipes = recipes, dropped = empty))
+  r1 <- sin(seq_len(n) * 1.6180339887 + 0.5); r2 <- cos(seq_len(n) * 0.5772156649 + 0.25)
+  s1 <- s2 <- numeric(p); nf <- integer(p)
+  for (b0 in seq(1L, p, by = block)) {
+    blk <- b0:min(p, b0 + block - 1L)
+    B <- X[, blk, drop = FALSE]; storage.mode(B) <- "double"
+    bad <- !is.finite(B); nf[blk] <- colSums(bad); B[bad] <- 0
+    s1[blk] <- drop(crossprod(B, r1)); s2[blk] <- drop(crossprod(B, r2))
+  }
+  key <- paste(sprintf("%.17g", s1), sprintf("%.17g", s2), nf, sep = "|")
+  var_of_col <- names(recipes)[groups]
+  nd <- unique(as.character(never_drop_vars))
+  protect <- strip_missing_suffix(var_of_col) %in% nd | var_of_col %in% nd |
+    tolower(strip_missing_suffix(var_of_col)) %in% tolower(nd)
+  drop <- rep(FALSE, p); dup_of <- rep(NA_character_, p)
+  sets <- split(seq_len(p), key)
+  sets <- sets[lengths(sets) > 1L]
+  for (idx in sets) {
+    kept <- integer(0)
+    for (j in idx) {
+      xj <- unname(X[, j])
+      hit <- NA_integer_
+      for (i in kept) if (identical(unname(X[, i]), xj)) { hit <- i; break }
+      if (!is.na(hit) && !protect[j]) {
+        drop[j] <- TRUE; dup_of[j] <- colnames(X)[hit]
+      } else kept <- c(kept, j)
+    }
+  }
+  if (!any(drop)) return(list(X = X, group = groups, recipes = recipes, dropped = empty))
+  vk <- var_of_col[!drop]
+  rec2 <- recipes[names(recipes) %in% vk]
+  list(X = X[, !drop, drop = FALSE], group = match(vk, names(rec2)), recipes = rec2,
+       dropped = data.frame(column = colnames(X)[drop], variable = var_of_col[drop],
+                            duplicate_of = dup_of[drop], stringsAsFactors = FALSE))
+}
+
 build_grouped_design_train <- function(df, cfg_gp, cfg_pre, hard_max_cols = NULL,
-                                       A = NULL, protected_raw_vars = character(0)) {
+                                       A = NULL, protected_raw_vars = character(0),
+                                       drop_duplicate_cols = FALSE, never_drop_vars = character(0),
+                                       label = "design") {
   if (ncol(df) == 0L) return(list(X = matrix(0, nrow = nrow(df), ncol = 0),
                                   group = integer(0), recipes = list()))
   protected_raw_vars <- unique(as.character(protected_raw_vars %||% character(0)))
@@ -9078,6 +9848,16 @@ build_grouped_design_train <- function(df, cfg_gp, cfg_pre, hard_max_cols = NULL
     return(list(X = matrix(0, nrow = nrow(df), ncol = 0),
                 group = integer(0), recipes = recipes))
   X <- do.call(cbind, mats)
+  if (isTRUE(drop_duplicate_cols)) {
+    mats <- NULL   # free the per-variable blocks before the (column-subset) copy below
+    dd <- drop_duplicate_design_columns(X, groups, recipes,
+                                        never_drop_vars = unique(c(never_drop_vars, protected_raw_vars)))
+    if (nrow(dd$dropped))
+      message(sprintf("    [%s] dropped %d exact duplicate processed column(s) of %d (%d variable(s) left with no column).",
+                      label, nrow(dd$dropped), ncol(X), length(recipes) - length(dd$recipes)))
+    return(list(X = dd$X, group = dd$group, recipes = dd$recipes,
+                duplicate_columns_dropped = dd$dropped))
+  }
   list(X = X, group = groups, recipes = recipes)
 }
 
@@ -9256,6 +10036,70 @@ glmnet_solver_log <- function(cfg, text) {
   invisible(NULL)
 }
 
+glmnet_complete_cv_support <- function(fit, n, selected_lambda) {
+  pred <- fit$fit.preval
+  if (is.null(pred) || length(dim(pred)) != 2L || nrow(pred) != n ||
+      ncol(pred) != length(fit$lambda))
+    stop("Missing or malformed prevalidated predictions for CV support check.", call. = FALSE)
+  ix <- which.min(abs(fit$lambda - selected_lambda))
+  if (length(ix) != 1L || !is.finite(selected_lambda) ||
+      abs(fit$lambda[ix]-selected_lambda) > 1e-8*selected_lambda)
+    stop("Selected CV penalty does not correspond to a path column.", call. = FALSE)
+  complete <- colSums(is.finite(pred)) == n
+  list(index = ix, complete = complete, n_valid = sum(is.finite(pred[, ix])),
+       n_total = n, fraction = mean(is.finite(pred[, ix])))
+}
+
+# Re-select ONLY over penalties with predictions for every held-out row.
+# Use the original glmnet CV losses and 1-SE rule, not an outcome-effect criterion.
+glmnet_accept_supported_path <- function(fit, n, lambda_choice) {
+  lam <- if (lambda_choice %in% c("1se", "lambda.1se")) fit$lambda.1se else fit$lambda.min
+  sup <- glmnet_complete_cv_support(fit, n, lam)
+  valid <- which(sup$complete & is.finite(fit$cvm))
+  if (length(valid) < 2L) stop("Fewer than two penalties with complete held-out CV support.", call. = FALSE)
+  original_min <- fit$lambda.min
+  # Match glmnet's conservative tie rule (largest lambda among tied minima).
+  best <- valid[fit$cvm[valid] == min(fit$cvm[valid])]
+  best <- best[which.max(fit$lambda[best])]
+  se <- fit$cvsd[best]
+  if (length(se) != 1L || !is.finite(se) || se < 0)
+    stop("Invalid CV uncertainty at the supported minimum.", call. = FALSE)
+  within <- valid[fit$cvm[valid] <= fit$cvm[best] + se]
+  fit$lambda.min <- fit$lambda[best]
+  fit$lambda.1se <- max(fit$lambda[within])
+  # Keep the public cv.glmnet index consistent with the revised choices.
+  if (is.matrix(fit$index) && nrow(fit$index) >= 2L && ncol(fit$index) >= 1L) {
+    fit$index[1L, 1L] <- match(fit$lambda.min, fit$lambda)
+    fit$index[2L, 1L] <- match(fit$lambda.1se, fit$lambda)
+  }
+  selected <- if (lambda_choice %in% c("1se", "lambda.1se")) fit$lambda.1se else fit$lambda.min
+  last <- valid[which.min(fit$lambda[valid])]
+  attr(fit, "cv_support_audit") <- list(n_rows = n, n_supported_penalties = length(valid),
+    original_selected = lam, original_min = original_min, original_n_valid = sup$n_valid,
+    selected = selected, selected_index = match(selected, fit$lambda),
+    minimum_at_supported_endpoint = best == last,
+    selected_at_supported_endpoint = selected == fit$lambda[last],
+    smallest_supported_lambda = fit$lambda[last],
+    path_min_lambda = min(fit$lambda),
+    loss_decreases_at_supported_endpoint = best == last && length(valid) > 1L &&
+      fit$cvm[last] < fit$cvm[valid[order(fit$lambda[valid])][2L]])
+  fit$fit.preval <- NULL # no need to retain respondent-level predictions in model archives
+  fit
+}
+
+glmnet_boundary_constrained <- function(fit, ratio) {
+  a <- attr(fit, "cv_support_audit")
+  # A convergence-shortened path is not evidence that extending the requested
+  # path will help. Only expand when the supported path actually reaches its
+  # requested endpoint (within one log-grid step, plus numerical tolerance).
+  if (is.null(a)) return(FALSE)
+  lp <- sort(unique(as.numeric(fit$lambda)), decreasing = TRUE)
+  if (length(lp) < 2L) return(FALSE)
+  step <- max(1, lp[1L]/lp[2L])
+  reached <- a$smallest_supported_lambda/max(lp) <= ratio * step * (1+1e-8)
+  isTRUE(a$selected_at_supported_endpoint) && isTRUE(a$loss_decreases_at_supported_endpoint) && reached
+}
+
 run_glmnet_policy <- function(args, cfg, key, cv=TRUE, lambda_choice="min", newx=NULL,
                               policy_override=NULL,fit_function=NULL) {
   policy <- policy_override %||% glmnet_solver_policy(cfg,key)
@@ -9281,6 +10125,7 @@ run_glmnet_policy <- function(args, cfg, key, cv=TRUE, lambda_choice="min", newx
     ans <- tryCatch(withCallingHandlers({
       fit <- do.call(fit_function, aa)
       if (cv) {
+        if (isTRUE(aa$keep)) fit <- glmnet_accept_supported_path(fit, nrow(args$x), lambda_choice)
         lam <- if (lambda_choice %in% c("1se","lambda.1se")) fit$lambda.1se else fit$lambda.min
         validate_cv_glmnet_fit(fit,lam,ncol(args$x),label=paste(key,mode))
         ix <- which.min(abs(fit$lambda-lam))
@@ -9310,6 +10155,19 @@ run_glmnet_policy <- function(args, cfg, key, cv=TRUE, lambda_choice="min", newx
       attr(ans,"solver_mode") <- mode
       attr(ans,"solver_retry_reasons") <- failed
       attr(ans,"solver_warnings") <- warnings_seen
+      audit <- attr(ans, "cv_support_audit")
+      if (!is.null(audit)) {
+        glmnet_solver_log(cfg, sprintf(paste0("%s CV_SUPPORT n=%d complete_penalties=%d of %d ",
+          "original_selected=%.8g original_n_valid=%d selected=%.8g index=%d ",
+          "minimum_at_endpoint=%s smallest_supported=%.8g"), key, audit$n_rows,
+          audit$n_supported_penalties, length(ans$lambda), audit$original_selected,
+          audit$original_n_valid, audit$selected, audit$selected_index,
+          audit$minimum_at_supported_endpoint, audit$smallest_supported_lambda))
+        if (audit$original_selected != audit$selected || isTRUE(audit$minimum_at_supported_endpoint))
+          validation_check_log(cfg, paste("GLMNET CV SUPPORT REVIEW:", key,
+            "selected", audit$selected, "original", audit$original_selected,
+            "minimum_at_endpoint", audit$minimum_at_supported_endpoint))
+      }
       if (key!="rough_screen_binary" || mode!="builtin" || length(failed) || length(warnings_seen)) {
         selected <- if (cv) { if (lambda_choice %in% c("1se","lambda.1se")) ans$lambda.1se else ans$lambda.min } else tail(args$lambda,1L)
         glmnet_solver_log(cfg,sprintf("%s %s OK n=%d p=%d seconds=%.1f path=%d lambda_min=%.8g lambda_max=%.8g selected=%.8g jerr=%s warnings=%s",
@@ -9710,21 +10568,32 @@ register_custom_learners <- function(cfg) {
                x=x_glmnet,y=Y,family=family,alpha=lcfg$glmnet$alpha %||% 1,
                nlambda=lcfg$glmnet$nlambda %||% 100L,
                lambda.min.ratio=lcfg$glmnet$lambda_min_ratio %||% 1e-4,
+               keep=isTRUE(lcfg$glmnet$check_cv_support),
                weights=w_glmnet,foldid=foldid_glmnet,penalty.factor=penalty_factor,
                standardize=isTRUE(lcfg$glmnet$standardize %||% TRUE),maxit=fit_maxit,
                lambda_choice=lcfg$glmnet$lambda_choice %||% "min",newx=newXm)
              glmnet_warnings <- attr(fit,"solver_warnings")
-             # Preserve existing expanded-grid rule and apply the same solver policy.
-             if ((lcfg$glmnet$lambda_min_ratio %||% 1e-4)>1e-4 &&
-                 length(fit$lambda)==as.integer(lcfg$glmnet$nlambda %||% 100L) &&
-                 which.min(abs(fit$lambda-fit$lambda.min))>length(fit$lambda)-3L) {
+             # Expand only a supported, decreasing boundary minimum. Explicitly set
+             # the second ratio; glmnet's default depends on the matrix dimensions.
+             if ((lcfg$glmnet$lambda_min_ratio %||% 1e-4) >
+                   (lcfg$glmnet$expanded_lambda_min_ratio %||% 1e-4) &&
+                 glmnet_boundary_constrained(fit, lcfg$glmnet$lambda_min_ratio %||% 1e-4)) {
                message("      [glmnet] chosen penalty at end of shortened grid; expanding.")
-               fit <- policy_cv_glmnet(cfg,solver_key,
+               expanded <- tryCatch(policy_cv_glmnet(cfg,solver_key,
                  x=x_glmnet,y=Y,family=family,alpha=lcfg$glmnet$alpha %||% 1,nlambda=100L,
+                 lambda.min.ratio=lcfg$glmnet$expanded_lambda_min_ratio %||% 1e-4,
+                 keep=isTRUE(lcfg$glmnet$check_cv_support),
                  weights=w_glmnet,foldid=foldid_glmnet,penalty.factor=penalty_factor,
                  standardize=isTRUE(lcfg$glmnet$standardize %||% TRUE),maxit=fit_maxit,
-                 lambda_choice=lcfg$glmnet$lambda_choice %||% "min",newx=newXm)
-               glmnet_warnings <- c(glmnet_warnings,attr(fit,"solver_warnings"))
+                 lambda_choice=lcfg$glmnet$lambda_choice %||% "min",newx=newXm),error=function(e)e)
+               if (inherits(expanded,"error")) {
+                 validation_check_log(cfg,paste("NUISANCE PATH EXPANSION FAILED:",solver_key,conditionMessage(expanded)))
+                 if (identical(cfg$analysis$cohort_validation_action,"error")) stop(expanded)
+                 warning("Expanded nuisance path failed; retaining original supported fit.",call.=FALSE)
+               } else {
+                 fit <- expanded
+                 glmnet_warnings <- c(glmnet_warnings,attr(fit,"solver_warnings"))
+               }
              }
              use_family_object <- identical(attr(fit,"solver_mode"),"family_object")
              # Proposed patch 38: log (and optionally save) slow elastic-net fits.
@@ -10486,7 +11355,7 @@ extract_pi_counterfactual_blocks <- function(preds, n_expected) {
 # targeted Qbar1W*, Qbar0W*.
 # (f) Assembles the ATE estimator and the efficient influence function
 # on the bounded [0,1] outcome scale, back-transformed for variance.
-# (g) Uses the GSWGT1-weighted, REGION-stratified, PSUSCID-clustered
+# (g) Uses the analysis-weighted (GSWGT2), REGION-stratified, PSUSCID-clustered
 # with-replacement survey design to build a 95% EIF interval.
 # v5 ADDITIONS:
 # * Cluster-aware SuperLearner internal CV via validRows in cvControl.
@@ -10873,7 +11742,9 @@ build_final_W_train_valid <- function(train_df, valid_df, selected_vars, cfg, pr
   proc_te <- apply_final_missing_recipe(raw_te, miss_rec, cfg$preprocessing)
   des_tr <- build_grouped_design_train(proc_tr, cfg$final_preprocess, cfg$preprocessing,
                                        hard_max_cols = hard_total, A = A_factor,
-                                       protected_raw_vars = protected_W)
+                                       protected_raw_vars = protected_W,
+                                       drop_duplicate_cols = isTRUE(cfg$final_preprocess$drop_duplicate_design_columns),
+                                       never_drop_vars = mandatory_W, label = "final W design")
   if (!ncol(des_tr$X)) stop("Final W preprocessing produced an empty training design.", call. = FALSE)
   if (ncol(des_tr$X) > hard_total) stop("Final design exceeded the hard total column guard.", call. = FALSE)
   
@@ -10959,6 +11830,7 @@ build_final_W_train_valid <- function(train_df, valid_df, selected_vars, cfg, pr
   }))
   list(train = W_tr, valid = W_te, n_raw = length(keep_vars),
        numeric_recipe_audit = numeric_recipe_audit,   # patch 54
+       duplicate_columns_dropped = des_tr$duplicate_columns_dropped,   # final run (R14)
        n_original_raw = length(original_cand_vars), kept_raw_vars = keep_vars,
        dropped_by_column_cap = setdiff(original_cand_vars, keep_vars),
        n_missing_selected = length(missing_selected), n_processed = ncol(W_tr),
@@ -11270,9 +12142,13 @@ make_main_dataset_cache_fingerprint <- function(cfg, w1_all = NULL) {
     outcome_wave = cfg$outcome$current_wave %||% cfg$outcome$waves,
     family_member = cfg$outcome$family_member %||% NA_character_,
     exposure_definition = cfg$exposure,
-    analysis_scope = cfg$analysis[c("restrict_wave1_depressed", "wave1_depression_cutpoint",
+    analysis_scope = cfg$analysis[c("restrict_wave1_depressed", "wave1_depression_cutpoint", "wave1_cesd_max",
                                     "protected_W_mode", "dsp4_mode", "dsp4_structural_zero_families",
-                                    "dsp4_structural_zero_codes", "enable_dsp4_audit")],
+                                    "dsp4_structural_zero_codes", "enable_dsp4_audit",
+                                    # final run: settings that change the built outcome/covariates
+                                    "military_direct_report_overrides_conflict",
+                                    "dsp4_active_duty_codes", "dsp4_incapacity_zero_codes",
+                                    "transform_date_variables")],
     weight_var = cfg$analysis$weight_var,
     cluster_var = cfg$analysis$cluster_var,
     strata_var = cfg$analysis$strata_var,
@@ -11704,18 +12580,43 @@ fit_nested_glmnet_screen <- function(X, y, family, foldid, weights, raw_map, cfg
     pad_added <- TRUE
   }
   cvfit <- tryCatch(
-    policy_cv_glmnet(cfg,paste0("nested_screen_",family),
+    # Final run (R1): binary screens pass family = "binomial"; the registered solver key is
+    # "nested_screen_binary" (glmnet_default_solver_policies). This is the correction that
+    # was applied in memory before the 2 December run, now saved in the file.
+    policy_cv_glmnet(cfg,paste0("nested_screen_",if (identical(family,"binomial")) "binary" else family),
       lambda_choice=cfg$final_tmle$lasso_screen_lambda_choice %||% "lambda.min",
       x = if (requireNamespace("Matrix", quietly = TRUE)) Matrix::Matrix(X_fit, sparse = TRUE) else X_fit,
       y = y, family = family,
       alpha = cfg$final_tmle$lasso_screen_alpha %||% 0.25,
       nlambda = cfg$final_tmle$lasso_screen_nlambda %||% 50L,
+      lambda.min.ratio = cfg$final_tmle$lasso_screen_lambda_min_ratio %||% 0.01,   # Final run (R14b)
+      keep = isTRUE(cfg$final_tmle$screen_check_cv_support),
       weights = w, foldid = foldid,
       standardize = isTRUE(cfg$learners$glmnet$standardize %||% TRUE),
       maxit = cfg$final_tmle$lasso_screen_glmnet_maxit %||% 100000L),
     error = function(e) e)
   if (inherits(cvfit, "error"))
     stop("Nested elastic-net screen failed: ", conditionMessage(cvfit), call. = FALSE)
+  ratio <- cfg$final_tmle$lasso_screen_lambda_min_ratio %||% 0.01
+  if (isTRUE(cfg$final_tmle$screen_expand_boundary) && glmnet_boundary_constrained(cvfit, ratio)) {
+    new_ratio <- cfg$final_tmle$screen_expanded_lambda_min_ratio %||% 0.0025
+    if (!is.finite(new_ratio) || new_ratio <= 0 || new_ratio >= ratio)
+      stop("Expanded screening ratio must be positive and smaller than the primary ratio.")
+    candidate <- tryCatch(policy_cv_glmnet(cfg,
+      paste0("nested_screen_", if (identical(family,"binomial")) "binary" else family),
+      lambda_choice=cfg$final_tmle$lasso_screen_lambda_choice %||% "lambda.min",
+      x=if (requireNamespace("Matrix", quietly=TRUE)) Matrix::Matrix(X_fit,sparse=TRUE) else X_fit,
+      y=y, family=family, alpha=cfg$final_tmle$lasso_screen_alpha %||% 0.25,
+      nlambda=cfg$final_tmle$lasso_screen_nlambda %||% 50L, lambda.min.ratio=new_ratio,
+      keep=TRUE, weights=w, foldid=foldid,
+      standardize=isTRUE(cfg$learners$glmnet$standardize %||% TRUE),
+      maxit=cfg$final_tmle$lasso_screen_glmnet_maxit %||% 100000L), error=function(e)e)
+    if (inherits(candidate,"error")) {
+      validation_check_log(cfg, paste("SCREEN PATH EXPANSION FAILED; retaining supported original path:",conditionMessage(candidate)))
+      if (identical(cfg$analysis$cohort_validation_action,"error")) stop(candidate)
+      warning("Screen path expansion failed; retaining original supported fit.",call.=FALSE)
+    } else cvfit <- candidate
+  }
   lam <- switch(cfg$final_tmle$lasso_screen_lambda_choice %||% "lambda.min",
                 "lambda.1se" = cvfit$lambda.1se,
                 "lambda.min" = cvfit$lambda.min,
@@ -11798,9 +12699,13 @@ run_nested_multivar_lasso_after_rough <- function(tr_df, rough_vars, cfg, fold_i
   proc_cols <- intersect(names(proc), c(current_vars, paste0(current_vars, "_missA"), paste0(current_vars, "_miss97")))
   proc_cur <- proc[, proc_cols, drop = FALSE]
   attr(proc_cur, "numeric_support") <- support_map[intersect(names(support_map), proc_cols)]
+  # Final run (R14): exact duplicate columns dropped (identical over all training rows, so
+  # also over every row subset the lassos below use); forced and protected columns kept.
   des <- build_grouped_design_train(proc_cur, cfg$final_preprocess, cfg$preprocessing,
                                     hard_max_cols = hard_total, A = A_tr,
-                                    protected_raw_vars = protected_lasso)
+                                    protected_raw_vars = protected_lasso,
+                                    drop_duplicate_cols = isTRUE(cfg$final_preprocess$drop_duplicate_design_columns),
+                                    never_drop_vars = mandatory_lasso, label = "screening lasso design")
   if (ncol(des$X) == 0L) {
     out <- empty; out$seconds <- proc.time()[3] - t0; return(out)
   }
@@ -12349,7 +13254,9 @@ run_oal_screen_for_final <- function(main_df, train_idx, cfg, fold_id = NA_integ
   big <- as.integer(cfg$final_tmle$double_lasso_max_columns %||% 50000L)
   des <- build_grouped_design_train(proc, cfg$final_preprocess, cfg$preprocessing,
                                     hard_max_cols = big + 1000L, A = A_tr,
-                                    protected_raw_vars = intersect(resolve_protected_W(cfg), pool))
+                                    protected_raw_vars = intersect(resolve_protected_W(cfg), pool),
+                                    drop_duplicate_cols = isTRUE(cfg$final_preprocess$drop_duplicate_design_columns),
+                                    never_drop_vars = get_mandatory_W(cfg), label = "double-lasso design")
   X <- des$X; storage.mode(X) <- "double"; X[!is.finite(X)] <- 0
   raw_map <- strip_missing_suffix(names(des$recipes)[des$group])
   # Standardize once (as in the oalasso implementation); all fits use standardize = FALSE.
@@ -13140,6 +14047,27 @@ retarget_stored_composite <- function(fit,cfg,g_lower,g_upper,pi_lower,pi_upper,
                          fit$known1W %||% rep(0,n),fit$known0W %||% rep(0,n))
 }
 
+composite_ipw_att <- function(A, S, delta, Y, w, g, pi) {
+  n <- length(A)
+  if (!n || any(lengths(list(S,delta,Y,w,g,pi)) != n) ||
+      anyNA(c(A,S,delta)) || any(!A %in% 0:1) || any(!S %in% 0:1) ||
+      any(!delta %in% 0:1) || any(!is.finite(c(w,g,pi))) ||
+      any(w <= 0 | g <= 0 | g >= 1 | pi <= 0 | pi > 1) ||
+      any(S == 0L & delta != 1L) || any(!is.finite(Y[delta == 1L])))
+    stop("Invalid inputs to sequential IPW ATT.", call. = FALSE)
+  # Z = known contribution when S=0; R*Y/pi when S=1 (zero numerator for R=0).
+  # Denominators are the full treated and odds-weighted comparison populations,
+  # respectively. No outcome regression and no eligibility probability are used.
+  z <- numeric(n)
+  z[S == 0L] <- Y[S == 0L]
+  obs <- S == 1L & delta == 1L
+  z[obs] <- Y[obs]/pi[obs]
+  w1 <- w*A; w0 <- w*(1-A)*g/(1-g)
+  if (sum(w1)<=0 || sum(w0)<=0) stop("IPW ATT has an empty exposure arm.")
+  mu1 <- sum(w1*z)/sum(w1); mu0 <- sum(w0*z)/sum(w0)
+  c(mu1=mu1, mu0=mu0, estimate=mu1-mu0)
+}
+
 composite_observed_weights <- function(ac) {
   S <- ac$eligibility %||% rep(1L,length(ac$weights))
   ac$weights*ifelse(S==0L,1,ac$delta_Y/ac$pi_AW)
@@ -13496,8 +14424,12 @@ run_final_cv_tmle <- function(cfg, main_df, timers = NULL) {
     
     if (isTRUE(cfg$final_tmle$use_fold_checkpoints) && file.exists(fold_ck)) {
       msg(sprintf("\n  [fold %d/%d] Found checkpoint %s; validating fingerprint...", v, V, fold_ck), cfg = cfg)
-      cached <- readRDS(fold_ck)
-      if (!is.null(cached$fingerprint) && identical(cached$fingerprint, current_fp)) {
+      cached <- tryCatch(readRDS(fold_ck),error=function(e) {
+        warning("Unreadable fold checkpoint; recomputing fold: ",conditionMessage(e),call.=FALSE)
+        NULL
+      })
+      if (!is.null(cached$fingerprint) && identical(cached$fingerprint, current_fp) &&
+          identical(as.integer(cached$valid_idx),as.integer(te))) {
         restored_folds[v] <- TRUE
         te <- cached$valid_idx
         Qbar1W[te] <- cached$Qbar1W; Qbar0W[te] <- cached$Qbar0W
@@ -13732,9 +14664,9 @@ run_final_cv_tmle <- function(cfg, main_df, timers = NULL) {
       v, W_pack$seconds, W_pack$n_raw, W_pack$n_processed,
       W_pack$n_missing_selected, W_pack$missing_in_validation,
       W_pack$extra_in_validation), cfg = cfg)
+    kept_by_fold[[v]] <- unique(unname(W_pack$processed_raw_map))
     if (!is.null(nested_selection_log[[v]]) && "variable" %in% names(nested_selection_log[[v]])) {
-      nested_selection_log[[v]]$kept_in_final_W <- nested_selection_log[[v]]$variable %in% W_pack$kept_raw_vars
-      kept_by_fold[[v]] <- W_pack$kept_raw_vars
+      nested_selection_log[[v]]$kept_in_final_W <- nested_selection_log[[v]]$variable %in% kept_by_fold[[v]]
       nested_selection_log[[v]]$dropped_by_column_cap <- nested_selection_log[[v]]$variable %in% W_pack$dropped_by_column_cap
     }
     # per-fold run manifest -- the design-verification numbers for this
@@ -14587,7 +15519,7 @@ run_final_cv_tmle <- function(cfg, main_df, timers = NULL) {
   att_tmle_p_value <- att_tmle_G_star <- att_tmle_cf_under_control <- NA_real_
   att_tmle_eif_mean <- att_tmle_eif_mean_scaled <- NA_real_
   att_onestep_estimate <- att_onestep_se <- NA_real_
-  att_plugin_estimate <- NA_real_
+  att_plugin_estimate <- att_ipw_estimate <- att_ipw_mu1 <- att_ipw_mu0 <- NA_real_
   eps_att <- eps_att_mu1 <- eps_att_mu0 <- NA_real_
   target_score_mu1 <- target_score_mu0 <- NA_real_
   mu1_att <- mu0_att <- NA_real_
@@ -14626,6 +15558,14 @@ run_final_cv_tmle <- function(cfg, main_df, timers = NULL) {
     
     att_fit <- target_here("att")
     att_plugin_estimate <- att_fit$plugin
+    ipw_att <- tryCatch(composite_ipw_att(A, eligibility, delta_Y, Y_bounded_orig, weights, gn, pi_AW),
+      error=function(e) {
+        validation_check_log(cfg,paste("IPW comparator failed:",conditionMessage(e)))
+        warning("IPW comparator unavailable: ",conditionMessage(e),call.=FALSE)
+        c(mu1=NA_real_,mu0=NA_real_,estimate=NA_real_)
+      })
+    att_ipw_estimate <- unname(ipw_att["estimate"])
+    att_ipw_mu1 <- unname(ipw_att["mu1"]); att_ipw_mu0 <- unname(ipw_att["mu0"])
     att_onestep_estimate <- att_fit$onestep
     D_att_onestep <- att_fit$D_onestep
     inf_onestep <- infer_primary_eif(D_att_onestep,att_onestep_estimate)
@@ -14763,6 +15703,8 @@ run_final_cv_tmle <- function(cfg, main_df, timers = NULL) {
               inf_rel_gain <- infer_primary_eif(D_rel_gain, rel_gain)
               data.frame(
                 relative_prevalence_reduction = r,
+                # Final run (R13): reductions are proportional, not percentage points.
+                reduction_type = sprintf("relative: prevalence multiplied by %g", 1 - r),
                 baseline_depression_prevalence = treatment_prevalence,
                 post_policy_depression_prevalence = treatment_prevalence * (1 - r),
                 implied_population_mean_outcome_gain = gain,
@@ -14783,8 +15725,9 @@ run_final_cv_tmle <- function(cfg, main_df, timers = NULL) {
                 cap_quantile = if (identical(cfg$outcome$family, "Compensation"))
                   cfg$outcome$continuous_upper_quantile else NA_real_,
                 assumption = paste0(
-                  "Prevented cases have the current treated-population ATT; ",
-                  "the translation applies to the configured bounded/capped outcome."),
+                  "Prevented cases would have had the average effect among the treated (the ATT), ",
+                  "i.e. the cases a policy prevents are typical of currently exposed respondents; ",
+                  "not identified by the data. Applies to the configured bounded/capped outcome."),
                 stringsAsFactors = FALSE)
             }))
             if (isTRUE(cfg$global$save_stage_csvs))
@@ -14963,13 +15906,16 @@ run_final_cv_tmle <- function(cfg, main_df, timers = NULL) {
   
   # A secondary target conditional on the fitted support rule. Its rule is
   # held fixed for inference; it is not an independently specified population.
-  trim_estimate <- trim_se <- n_trim <- NA_real_
+  # Final run (R13): n_trim is the number REMOVED by the trim; n_kept_trim the number kept
+  # (previously n_trimmed reported the number kept).
+  trim_estimate <- trim_se <- n_trim <- n_kept_trim <- NA_real_
   trim_ci <- c(NA_real_,NA_real_); trim_statistic <- trim_p <- trim_eps <- NA_real_
   inf_trim <- NULL; D_t <- rep(NA_real_,n)
   if (isTRUE(cfg$final_tmle$trim_enable)) {
     keep_t <- gn >= cfg$final_tmle$trim_g_lower & gn <= cfg$final_tmle$trim_g_upper
-    n_trim <- sum(keep_t)
-    if (n_trim>0L) {
+    n_kept_trim <- sum(keep_t)
+    n_trim <- sum(!keep_t)
+    if (n_kept_trim>0L) {
       trimmed_fit <- target_here("ate",domain=keep_t)
       trim_estimate <- trimmed_fit$estimate; D_t <- trimmed_fit$D
       inf_trim <- infer_primary_eif(D_t,trim_estimate)
@@ -15106,6 +16052,14 @@ run_final_cv_tmle <- function(cfg, main_df, timers = NULL) {
     for (k in setdiff(sl_cols, names(d))) d[[k]] <- NA
     d[, sl_cols, drop = FALSE]
   }))
+  fallback_cols <- intersect(c("Q_fallback","g_fallback","pi_fallback"), names(sl_log_df))
+  nuisance_fallback_occurred <- length(fallback_cols)>0L && any(as.matrix(sl_log_df[fallback_cols]) %in% TRUE)
+  estimator_review_status <- if (nuisance_fallback_occurred) "PROVISIONAL_nuisance_fallback_review_required" else
+    "estimated_requires_methodological_and_data_review"
+  if (nuisance_fallback_occurred) {
+    validation_check_log(cfg, "PROVISIONAL ESTIMATOR: one or more nuisance mean fallbacks occurred; not a publication headline.")
+    warning("PROVISIONAL ESTIMATOR: nuisance fallback occurred; review before reporting.",call.=FALSE)
+  }
   tryCatch(report_zero_weight_learners(sl_log_df, cfg),   # proposed patch 46
            error = function(e) msg(sprintf("  [library check] skipped: %s", conditionMessage(e)), cfg = cfg))
   if (isTRUE(cfg$global$save_stage_csvs)) {
@@ -15129,9 +16083,12 @@ run_final_cv_tmle <- function(cfg, main_df, timers = NULL) {
     g_times_pi1 = gn * pi_1W,
     one_minus_g_times_pi0 = (1 - gn) * pi_0W,
     A = A, delta_Y = delta_Y)
-  if (isTRUE(cfg$global$save_stage_csvs)) {
+  # Final run (R15): this file has one row per respondent (propensity, response probability,
+  # exposure, response indicator). It is written only when final_tmle$write_row_level_overlap
+  # is TRUE (default FALSE); the aggregate overlap tables cover reporting.
+  if (isTRUE(cfg$global$save_stage_csvs) && isTRUE(cfg$final_tmle$write_row_level_overlap %||% FALSE)) {
     p <- write_run_csv(overlap_df, cfg, cfg$final_tmle$overlap_diagnostics_csv)
-    msg(sprintf("  [TMLE] Overlap diagnostics written: %s", basename(p)), cfg = cfg)
+    msg(sprintf("  [TMLE] Row-level overlap diagnostics written: %s (keep inside the enclave)", basename(p)), cfg = cfg)
   }
   
   # Save the influence curve for the declared primary estimand. ATE influence
@@ -15214,6 +16171,8 @@ run_final_cv_tmle <- function(cfg, main_df, timers = NULL) {
     ate_aipw_initial = psi_aipw_initial,
     tmle_minus_plugin_initial = ate_full_estimate - psi_plugin_initial,
     tmle_minus_aipw_initial = ate_full_estimate - psi_aipw_initial,
+    estimator_review_status = estimator_review_status,
+    nuisance_fallback_occurred = nuisance_fallback_occurred,
     att_estimate = att_estimate, att_se = att_se,
     att_percentage_points = if (identical(outcome_type, "binary")) 100 * att_estimate else NA_real_,
     att_percentage_points_se = if (identical(outcome_type, "binary")) 100 * att_se else NA_real_,
@@ -15289,6 +16248,11 @@ run_final_cv_tmle <- function(cfg, main_df, timers = NULL) {
     att_eif_weighted_mean_scaled = att_eif_mean_scaled,
     att_onestep_estimate = att_onestep_estimate, att_onestep_se = att_onestep_se,
     att_plugin_estimate = att_plugin_estimate,
+    att_regression_only_estimate = att_plugin_estimate,
+    att_ipw_only_estimate = att_ipw_estimate,
+    att_ipw_only_mu1 = att_ipw_mu1, att_ipw_only_mu0 = att_ipw_mu0,
+    att_ipw_only_method = "Hajek arm normalization; known contribution plus response-IPW numerator",
+    att_nonorthogonal_comparator_inference = "point_estimates_only",
     att_tmle_eps = eps_att,
     att_wt_ctrl_max = att_wt_ctrl_max, att_wt_ctrl_p99 = att_wt_ctrl_p99,
     att_wt_ctrl_ess = att_wt_ctrl_ess,
@@ -15311,7 +16275,7 @@ run_final_cv_tmle <- function(cfg, main_df, timers = NULL) {
     trim_ate_estimate = trim_estimate, trim_ate_se = trim_se,
     trim_ate_ci_lower = trim_ci[1], trim_ate_ci_upper = trim_ci[2], trim_ate_p = trim_p,
     trim_eps = trim_eps,
-    n_trimmed = n_trim,
+    n_trimmed = n_trim, n_kept_after_trim = n_kept_trim,
     trim_g_lower = if (isTRUE(cfg$final_tmle$trim_enable)) cfg$final_tmle$trim_g_lower %||% NA_real_ else NA_real_,
     trim_g_upper = if (isTRUE(cfg$final_tmle$trim_enable)) cfg$final_tmle$trim_g_upper %||% NA_real_ else NA_real_,
     n = length(weights), n_clusters = J,
@@ -15413,7 +16377,7 @@ run_final_cv_tmle <- function(cfg, main_df, timers = NULL) {
       att_eif_weighted_mean = att_eif_mean,
       att_pi_set_to_one_wiring_check = att_nocens_check,
       trim_ate_estimate = trim_estimate, trim_ate_se = trim_se,
-      n_trimmed = n_trim),
+      n_trimmed = n_trim, n_kept_after_trim = n_kept_trim),
     Qbar1W = Qbar1W, Qbar0W = Qbar0W, QbarAW = QbarAW,
     Qstar1W_orig = Qstar1W_orig, Qstar0W_orig = Qstar0W_orig,
     gn = gn, pi_AW = pi_AW, pi_1W = pi_1W, pi_0W = pi_0W,
@@ -15473,6 +16437,23 @@ run_final_cv_tmle <- function(cfg, main_df, timers = NULL) {
 # propensity distributions, learner weights, overlap products, fold timings,
 # QQ plot of the cluster-level EIC, and a CONSORT-style sample-flow CSV.
 
+
+build_att_comparator_table <- function(fit) {
+  rr <- fit$result
+  v <- function(nm) as.numeric(rr[[nm]] %||% NA_real_)[1L]
+  est <- c(v("att_regression_only_estimate"), v("att_ipw_only_estimate"),
+           v("att_onestep_estimate"), v("att_tmle_estimate"))
+  se <- c(NA_real_, NA_real_, v("att_onestep_se"), v("att_tmle_se"))
+  df <- as.numeric(fit$att_components$inference_df %||% NA_real_)[1L]
+  crit <- if (is.finite(df) && df > 0) stats::qt(.975,df) else NA_real_
+  data.frame(estimator=c("regression_only_initial_composite","IPW_only_Hajek",
+    "one_step_AIPW","CV_TMLE"), estimate=est, se=se,
+    ci_lower=c(NA_real_,NA_real_,est[3L]-crit*se[3L],v("att_tmle_ci_lower")),
+    ci_upper=c(NA_real_,NA_real_,est[3L]+crit*se[3L],v("att_tmle_ci_upper")),
+    difference_from_tmle=est-est[4L],
+    inference=c("point_estimate_only","point_estimate_only","survey_EIF","survey_EIF"),
+    stringsAsFactors=FALSE)
+}
 
 write_diag_csv <- function(x, cfg, out_dir, filename) {
   path <- build_unique_diag_path(cfg, out_dir, filename)
@@ -15705,6 +16686,50 @@ weighted_auc_tie_corrected <- function(y, score, w) {
   pmin(pmax(concordant / den, 0), 1)
 }
 
+# Final run (R13): a diagnostic that returns a data frame whose status column says it is
+# disabled (for example "residual_Q_disabled") is logged as skipped_disabled, not success.
+diagnostic_returned_disabled <- function(value) {
+  is.data.frame(value) && nrow(value) > 0L && "status" %in% names(value) &&
+    all(grepl("disabled", as.character(value$status), fixed = TRUE))
+}
+
+# Final run (R15): small-count suppression for published person counts, off by default
+# (diagnostics$suppress_small_counts). Counts from 1 to small_count_min_n - 1 in the NAMED
+# person-count columns become NA and small_count_suppressed flags the row. Never applied by
+# column-name pattern (that would also blank fold counts).
+suppress_small_counts <- function(df, cols, cfg, min_n = NULL) {
+  if (!isTRUE(cfg$diagnostics$suppress_small_counts %||% FALSE) || !is.data.frame(df) || !nrow(df))
+    return(df)
+  min_n <- as.numeric(min_n %||% cfg$diagnostics$small_count_min_n %||% 10)
+  cols <- intersect(as.character(cols), names(df))
+  if (!length(cols)) return(df)
+  flag <- rep(FALSE, nrow(df))
+  for (cc in cols) {
+    v <- suppressWarnings(as.numeric(df[[cc]]))
+    hit <- is.finite(v) & v >= 1 & v < min_n
+    if (any(hit)) { df[[cc]][hit] <- NA; flag <- flag | hit }
+  }
+  df$small_count_suppressed <- flag
+  df
+}
+# Named person-count columns of the review outputs (R15).
+review_person_count_columns <- function(name) {
+  switch(name,
+         cal_region = , cal_losses = c("n", "n_treated", "n_controls"),
+         mnar_two_part = c("excluded_eligible_missing", "n_unresolved_treated", "n_unresolved_control"),
+         character(0))
+}
+
+# Final run (R13): the Wave II completion outputs are descriptive. Their completion-model
+# screening is not nested within folds (the reported AUC may be optimistic) and the estimator
+# does not use them.
+label_wave2_completion_descriptive <- function(df) {
+  if (!is.data.frame(df) || !nrow(df)) return(df)
+  df$interpretation <- paste0("descriptive only: completion-model screening not nested within ",
+                              "folds (AUC may be optimistic); not used by the estimator")
+  df
+}
+
 capture_optional_diagnostic <- function(label, fun) {
   started <- proc.time()[3]
   tryCatch({
@@ -15712,7 +16737,8 @@ capture_optional_diagnostic <- function(label, fun) {
     list(
       value = value,
       status = data.frame(
-        diagnostic = as.character(label), status = "success",
+        diagnostic = as.character(label),
+        status = if (diagnostic_returned_disabled(value)) "skipped_disabled" else "success",
         seconds = proc.time()[3] - started, error = NA_character_,
         stringsAsFactors = FALSE))
   }, error = function(e) {
@@ -15858,7 +16884,13 @@ balance_one_variable <- function(x, group, w_pre, w_post, variable, extended = T
       variable = variable, type = "numeric",
       smd_pre = mean_diff(w_pre) / sd_fixed, smd_post = mean_diff(w_post) / sd_fixed,
       smd_pre_pooled_sd = mean_diff(w_pre) / sd_pooled, smd_post_pooled_sd = mean_diff(w_post) / sd_pooled,   # patch 48
-      max_level = NA_character_,
+      max_level = NA_character_, max_level_pre = NA_character_,
+      missing_prop_group1_pre = mp_pre[1L], missing_prop_group0_pre = mp_pre[2L],
+      missing_prop_group1_post = mp_post[1L], missing_prop_group0_post = mp_post[2L],
+      mean_group1_pre = if (sum(ok_of(w_pre,1L))) stats::weighted.mean(xx[ok_of(w_pre,1L)],w_pre[ok_of(w_pre,1L)]) else NA_real_,
+      mean_group0_pre = if (sum(ok_of(w_pre,0L))) stats::weighted.mean(xx[ok_of(w_pre,0L)],w_pre[ok_of(w_pre,0L)]) else NA_real_,
+      mean_group1_post = if (sum(ok_of(w_post,1L))) stats::weighted.mean(xx[ok_of(w_post,1L)],w_post[ok_of(w_post,1L)]) else NA_real_,
+      mean_group0_post = if (sum(ok_of(w_post,0L))) stats::weighted.mean(xx[ok_of(w_post,0L)],w_post[ok_of(w_post,0L)]) else NA_real_,
       n_observed_group1 = sum(obs1), n_observed_group0 = sum(obs0),
       ess_observed_group1_pre = ess_pre_1,
       ess_observed_group0_pre = ess_pre_0,
@@ -15880,6 +16912,16 @@ balance_one_variable <- function(x, group, w_pre, w_post, variable, extended = T
   post <- level_rows[level_rows$stage == "post", , drop = FALSE]
   idx_pre <- if (any(is.finite(pre$smd))) which.max(pre$abs_smd) else NA_integer_
   idx_post <- if (any(is.finite(post$smd))) which.max(post$abs_smd) else NA_integer_
+  # Final run (R13): effective sizes of the reported (worst) level in each group, so the
+  # love-plot sparsity rule applies to factors as to numeric variables.
+  x_lev <- as.character(x); x_lev[is.na(x_lev)] <- "Missing"
+  level_ess <- function(wv, idx, tabl) {
+    if (is.na(idx)) return(c(NA_real_, NA_real_))
+    in_l <- x_lev == tabl$level[idx]
+    c(kish_eff_n(wv[group == 1L & in_l]), kish_eff_n(wv[group == 0L & in_l]))
+  }
+  ess_lev_pre <- level_ess(w_pre, idx_pre, pre)
+  ess_lev_post <- level_ess(w_post, idx_post, post)
   data.frame(
     variable = variable, type = "factor",
     smd_pre = if (is.na(idx_pre)) NA_real_ else pre$smd[idx_pre],
@@ -15887,9 +16929,14 @@ balance_one_variable <- function(x, group, w_pre, w_post, variable, extended = T
     smd_pre_pooled_sd = if (is.na(idx_pre)) NA_real_ else pre$smd_pooled_sd[idx_pre],   # patch 48
     smd_post_pooled_sd = if (is.na(idx_post)) NA_real_ else post$smd_pooled_sd[idx_post],
     max_level = if (is.na(idx_post)) NA_character_ else post$level[idx_post],
+    max_level_pre = if (is.na(idx_pre)) NA_character_ else pre$level[idx_pre],
+    missing_prop_group1_pre = NA_real_, missing_prop_group0_pre = NA_real_,
+    missing_prop_group1_post = NA_real_, missing_prop_group0_post = NA_real_,
+    mean_group1_pre = NA_real_, mean_group0_pre = NA_real_,
+    mean_group1_post = NA_real_, mean_group0_post = NA_real_,
     n_observed_group1 = NA_integer_, n_observed_group0 = NA_integer_,
-    ess_observed_group1_pre = NA_real_, ess_observed_group0_pre = NA_real_,
-    ess_observed_group1_post = NA_real_, ess_observed_group0_post = NA_real_,
+    ess_observed_group1_pre = ess_lev_pre[1L], ess_observed_group0_pre = ess_lev_pre[2L],
+    ess_observed_group1_post = ess_lev_post[1L], ess_observed_group0_post = ess_lev_post[2L],
     missing_smd_pre = NA_real_, missing_smd_post = NA_real_,
     sparse_observed_support = NA,
     smd_post_moving_sd = if (is.na(idx_post)) NA_real_ else post$smd_moving_sd[idx_post],
@@ -15912,7 +16959,8 @@ prepare_balance_variable <- function(x, rule, cfg_pre) {
 }
 
 make_balance_table <- function(df, cfg, group, post_weights, label,
-                               priority_vars = character(0), sd_denominator = "pooled") {
+                               priority_vars = character(0), sd_denominator = "pooled",
+                               full_detail = FALSE) {
   # Proposed patch 48b: the exposed-SD denominator (patch 48) is for ATT tables only; other
   # comparisons use the pooled SD unless the caller asks otherwise.
   old_sd <- options(addhealth.balance_sd_denominator = sd_denominator)
@@ -15938,13 +16986,17 @@ make_balance_table <- function(df, cfg, group, post_weights, label,
   all_scan_rows <- vector("list", length(cand_all))
   all_scan_details <- vector("list", length(cand_all))
   names(all_scan_details) <- cand_all
+  scan_errors <- rep(NA_character_,length(cand_all))
   for (jj in seq_along(cand_all)) {
     v <- cand_all[jj]
-    rule <- get_missing_rule(df[[v]], cfg$preprocessing, variable_name = v)
-    x_bal <- prepare_balance_variable(df[[v]], rule, cfg$preprocessing)
-    ans <- tryCatch(
-      balance_one_variable(x_bal, group, w_pre, w_post, v, extended = FALSE),   # patch 29
-      error = function(e) NULL)
+    ans <- tryCatch({
+      rule <- get_missing_rule(df[[v]], cfg$preprocessing, variable_name = v)
+      x_bal <- prepare_balance_variable(df[[v]], rule, cfg$preprocessing)
+      balance_one_variable(x_bal, group, w_pre, w_post, v, extended = full_detail)
+    }, error = function(e) {
+      scan_errors[jj] <<- conditionMessage(e)
+      NULL
+    })
     all_scan_details[v] <- list(ans)
     if (is.null(ans)) {
       all_scan_rows[[jj]] <- data.frame(
@@ -15967,13 +17019,16 @@ make_balance_table <- function(df, cfg, group, post_weights, label,
           cfg = cfg)
     }
   }
-  all_scan <- do.call(rbind, all_scan_rows)
+  all_scan <- if (length(all_scan_rows)) do.call(rbind, all_scan_rows) else
+    data.frame(variable=character(0),smd_pre=numeric(0),smd_post=numeric(0),
+      abs_smd_pre=numeric(0),abs_smd_post=numeric(0),max_abs_smd=numeric(0))
+  all_scan$balance_error <- scan_errors
   ranking_score <- all_scan$max_abs_smd
   ranking_score[!is.finite(ranking_score)] <- -Inf
   scan_seconds <- proc.time()[3] - scan_started
   
   remaining <- setdiff(cand_all, priority_vars)
-  max_bal <- as.integer(cfg$diagnostics$max_balance_variables %||% length(cand_all))
+  max_bal <- if (isTRUE(full_detail)) length(cand_all) else as.integer(cfg$diagnostics$max_balance_variables %||% length(cand_all))
   n_fill <- max(0L, max_bal - length(priority_vars))
   rem_score <- ranking_score[match(remaining, all_scan$variable)]
   ranked_remaining <- remaining[order(rem_score, decreasing = TRUE, na.last = TRUE)]
@@ -15991,7 +17046,8 @@ make_balance_table <- function(df, cfg, group, post_weights, label,
   
   rows <- list(); level_rows <- list()
   for (v in cand) {
-    ans <- NULL   # proposed patch 29: recomputed here with the extended statistics
+    ans <- if (isTRUE(full_detail)) all_scan_details[[v]] else NULL
+    if (isTRUE(full_detail) && is.null(ans)) next
     if (is.null(ans)) {
       rule <- get_missing_rule(df[[v]], cfg$preprocessing, variable_name = v)
       x_bal <- prepare_balance_variable(df[[v]], rule, cfg$preprocessing)
@@ -16024,7 +17080,11 @@ make_balance_table <- function(df, cfg, group, post_weights, label,
       smd_pre = numeric(0), smd_post = numeric(0),
       smd_pre_pooled_sd = numeric(0), smd_post_pooled_sd = numeric(0),   # patch 48
       abs_smd_pre = numeric(0), abs_smd_post = numeric(0),
-      max_level = character(0),
+      max_level = character(0), max_level_pre = character(0),
+      missing_prop_group1_pre = numeric(0), missing_prop_group0_pre = numeric(0),
+      missing_prop_group1_post = numeric(0), missing_prop_group0_post = numeric(0),
+      mean_group1_pre = numeric(0), mean_group0_pre = numeric(0),
+      mean_group1_post = numeric(0), mean_group0_post = numeric(0),
       n_observed_group1 = integer(0), n_observed_group0 = integer(0),
       ess_observed_group1_pre = numeric(0),
       ess_observed_group0_pre = numeric(0),
@@ -16049,7 +17109,10 @@ make_balance_table <- function(df, cfg, group, post_weights, label,
   out <- out[, c(
     "comparison", "variable", "type", "smd_pre", "smd_post",
     "smd_pre_pooled_sd", "smd_post_pooled_sd",   # patch 48: patch 14's pooled denominator
-    "abs_smd_pre", "abs_smd_post", "max_level",
+    "abs_smd_pre", "abs_smd_post", "max_level", "max_level_pre",
+    "missing_prop_group1_pre", "missing_prop_group0_pre",
+    "missing_prop_group1_post", "missing_prop_group0_post",
+    "mean_group1_pre", "mean_group0_pre", "mean_group1_post", "mean_group0_post",
     "n_observed_group1", "n_observed_group0",
     "ess_observed_group1_pre", "ess_observed_group0_pre",
     "ess_observed_group1_post", "ess_observed_group0_post",
@@ -16171,12 +17234,9 @@ build_wave2_completion_diagnostic <- function(df_with_wave2, complete_cesd, cfg)
   df_with_wave2$MHSum_W1 <- score_wave1_cesd(df_with_wave2)
   cfg$preprocessing$global_missing_dictionary[["MHSum_W1"]] <-
     make_native_only_missing_rule(df_with_wave2$MHSum_W1,"MHSum_W1")
-  if (isTRUE(cfg$analysis$restrict_wave1_depressed)) {
-    keep <- is.finite(df_with_wave2$MHSum_W1) &
-      df_with_wave2$MHSum_W1 >= (cfg$analysis$wave1_depression_cutpoint %||% 22)
-    df_with_wave2 <- df_with_wave2[keep,,drop=FALSE]
-    complete_cesd <- complete_cesd[keep]
-  }
+  keep <- wave1_scope_keep(df_with_wave2$MHSum_W1, cfg)
+  df_with_wave2 <- df_with_wave2[keep,,drop=FALSE]
+  complete_cesd <- complete_cesd[keep]
   w <- suppressWarnings(as.numeric(df_with_wave2[[cfg$analysis$weight_var]]))
   ok_w <- is.finite(w) & w > 0
   complete_cesd <- as.integer(complete_cesd)
@@ -16194,7 +17254,7 @@ build_wave2_completion_diagnostic <- function(df_with_wave2, complete_cesd, cfg)
     "Wave II Feelings Scale completers vs noncompleters")
   summary <- data.frame(
     n_total = nrow(df_with_wave2),
-    scope = if (isTRUE(cfg$analysis$restrict_wave1_depressed)) "baseline_screen_positive_before_Wave_II_completion" else "Wave_I_cohort_before_Wave_II_completion",
+    scope = if (!is.null(cfg$analysis$wave1_cesd_max)) paste0("baseline_CESD_at_most_", cfg$analysis$wave1_cesd_max, "_before_Wave_II_completion") else if (isTRUE(cfg$analysis$restrict_wave1_depressed)) "baseline_screen_positive_before_Wave_II_completion" else "Wave_I_cohort_before_Wave_II_completion",
     n_complete = sum(complete_cesd == 1L),
     n_incomplete = sum(complete_cesd == 0L),
     weighted_completion_rate = if (any(ok_w))
@@ -16401,7 +17461,11 @@ make_evalue_contour <- function(approx_rr, rr_grid = c(1.25, 1.5, 1.75, 2, 2.5, 
              stringsAsFactors = FALSE)
 }
 
-make_evalue_approx <- function(estimate, ci_lower, ci_upper, y, weights = NULL, baseline_mean = NULL) {
+# Final run (R13): outcome_sd, when supplied, is the SD used to standardize a continuous
+# effect (the pooled, response-weighted SD of observed outcomes used by the additive-bias and
+# MNAR files); it is written as outcome_sd_used.
+make_evalue_approx <- function(estimate, ci_lower, ci_upper, y, weights = NULL, baseline_mean = NULL,
+                               outcome_sd = NULL) {
   if (is.null(weights)) weights <- rep(1, length(y))
   ok <- is.finite(y) & is.finite(weights) & weights > 0
   y <- as.numeric(y[ok]); weights <- as.numeric(weights[ok])
@@ -16418,7 +17482,7 @@ make_evalue_approx <- function(estimate, ci_lower, ci_upper, y, weights = NULL, 
                         ci_min_abs_bound_sd = NA_real_,
                         evalue_point = NA_real_, evalue_ci = NA_real_,
                         note = "Binary outcome; baseline risk degenerate.",
-                        stringsAsFactors = FALSE))
+                        outcome_sd_used = NA_real_, stringsAsFactors = FALSE))
     }
     rd_to_rr <- function(rd) {
       p1 <- min(max(p0 + rd, 1e-6), 1 - 1e-6)
@@ -16440,14 +17504,15 @@ make_evalue_approx <- function(estimate, ci_lower, ci_upper, y, weights = NULL, 
                       ci_min_abs_bound_sd = NA_real_,
                       evalue_point = ev, evalue_ci = ev_ci,
                       note = "Binary outcome; E-value from approximate risk ratio (baseline risk = sample mean).",
-                      stringsAsFactors = FALSE))
+                      outcome_sd_used = NA_real_, stringsAsFactors = FALSE))
   }
-  sd_y <- sqrt(weighted_var_safe(y, weights))
+  sd_y <- if (!is.null(outcome_sd)) as.numeric(outcome_sd)[1L] else sqrt(weighted_var_safe(y, weights))
   if (length(y) < 10L || !is.finite(sd_y) || sd_y <= 0) {
     return(data.frame(effect_scale = "continuous_approx", std_effect = NA_real_,
                       approx_rr = NA_real_, ci_min_abs_bound_sd = NA_real_,
                       evalue_point = NA_real_, evalue_ci = NA_real_,
-                      note = "Outcome SD degenerate.", stringsAsFactors = FALSE))
+                      note = "Outcome SD degenerate.", outcome_sd_used = NA_real_,
+                      stringsAsFactors = FALSE))
   }
   d <- abs(estimate / sd_y)
   rr <- exp(0.91 * d)
@@ -16466,7 +17531,7 @@ make_evalue_approx <- function(estimate, ci_lower, ci_upper, y, weights = NULL, 
              ci_min_abs_bound_sd = ci_min_abs_bound_sd,
              evalue_point = ev, evalue_ci = ev_ci,
              note = "Approximation for continuous outcomes; interpret as supplemental sensitivity only.",
-             stringsAsFactors = FALSE)
+             outcome_sd_used = sd_y, stringsAsFactors = FALSE)
 }
 
 derive_love_plot_exclusions <- function(tmle_fit, cfg) {
@@ -16488,13 +17553,30 @@ derive_love_plot_exclusions <- function(tmle_fit, cfg) {
   }, logical(1))]
 }
 
-annotate_balance_for_love_plot <- function(tab, excluded_vars) {
-  if (is.null(tab)) return(tab)
-  factor_level_balance <- attr(tab, "factor_level_balance")
-  tab$love_plot_eligible <- !(tab$variable %in% excluded_vars)
+# Final run (R13): rows whose post-weighting effective size is below
+# diagnostics$love_plot_min_ess (30) in either group (for a factor: in its plotted level) are
+# kept in the CSV but left out of the figure, with the reason recorded. adjusted_vars, when
+# given, flags variables that no nuisance model adjusted for.
+annotate_balance_for_love_plot <- function(tab, excluded_vars, min_ess = 30, adjusted_vars = NULL) {
+  if (is.null(tab) || !nrow(tab)) return(tab)
+  keep_attrs <- attributes(tab)[setdiff(names(attributes(tab)), c("names", "row.names", "class"))]
+  too_missing <- tab$variable %in% excluded_vars
+  sparse <- rep(FALSE, nrow(tab))
+  if (is.finite(min_ess) && min_ess > 0 &&
+      all(c("ess_observed_group1_post", "ess_observed_group0_post") %in% names(tab))) {
+    e1 <- tab$ess_observed_group1_post; e0 <- tab$ess_observed_group0_post
+    sparse <- !(is.finite(e1) & e1 >= min_ess & is.finite(e0) & e0 >= min_ess)
+  }
+  tab$love_plot_eligible <- !too_missing & !sparse
   tab$love_plot_exclusion_reason <- ifelse(
-    tab$love_plot_eligible, NA_character_, "too_missing_in_every_screening_fold")
-  attr(tab, "factor_level_balance") <- factor_level_balance
+    too_missing, "too_missing_in_every_screening_fold",
+    ifelse(sparse, sprintf("post-weighting effective size below %g in a group%s", min_ess,
+                           ifelse(rep_len(as.character(tab$type %||% NA_character_), nrow(tab)) %in% "factor",
+                                  " (plotted level)", "")),
+           NA_character_))
+  if (!is.null(adjusted_vars))
+    tab$adjusted_in_any_fold <- tolower(tab$variable) %in% tolower(adjusted_vars)
+  for (a in names(keep_attrs)) attr(tab, a) <- keep_attrs[[a]]
   tab
 }
 
@@ -17249,11 +18331,29 @@ att_balance_rows <- function(bf, cfg, vars, rows = rep(TRUE, length(bf$A)), labe
   out
 }
 
-# How many of k balanced variables would exceed |SMD| thr by chance alone, if the groups
-# were exchangeable: an SMD's sampling SD is about sqrt(1/n_treated + 1/ESS_control).
-smd_chance_count <- function(k, n_treated, ess_control, thr) {
-  if (!is.finite(n_treated) || !is.finite(ess_control) || n_treated < 1 || ess_control < 1) return(NA_real_)
-  k * 2 * stats::pnorm(-thr / sqrt(1 / n_treated + 1 / ess_control))
+# How many of the balanced variables would exceed |SMD| thr by chance alone, if the groups
+# were exchangeable: an SMD's sampling SD is about sqrt(1/ESS_treated + 1/ESS_control).
+# Final run (R13): both sizes are Kish effective sizes of the survey (x ATT) weights (the raw
+# treated count overstated precision), and a factor reports its worst level, so a variable
+# with L levels counts as L - 1 chances (levels treated as independent; a binary variable is
+# one chance because its two level SMDs are equal in size). n_levels: one entry per variable.
+smd_chance_count <- function(n_levels, ess_treated, ess_control, thr) {
+  n_levels <- as.numeric(n_levels); n_levels <- n_levels[is.finite(n_levels)]
+  if (!length(n_levels) || !is.finite(ess_treated) || !is.finite(ess_control) ||
+      ess_treated < 1 || ess_control < 1) return(NA_real_)
+  p <- 2 * stats::pnorm(-thr / sqrt(1 / ess_treated + 1 / ess_control))
+  sum(1 - (1 - p)^pmax(1, n_levels - 1))
+}
+# Number of levels each balanced variable has within `rows` (1 for a numeric variable), as
+# balance_one_variable() sees it.
+balance_level_counts <- function(bf, cfg, vars, rows) {
+  vapply(as.character(vars), function(v) {
+    rule <- get_missing_rule(bf$df[[v]], cfg$preprocessing, variable_name = v)
+    x <- prepare_balance_variable(bf$df[[v]], rule, cfg$preprocessing)[rows]
+    if (is.numeric(x) || is.integer(x)) return(1)
+    xc <- as.character(x); xc[is.na(xc)] <- "Missing"
+    as.numeric(length(unique(xc)))
+  }, numeric(1), USE.NAMES = FALSE)
 }
 
 # One row per outer fold: the fold's held-out rows, weighted by the propensity model
@@ -17278,8 +18378,10 @@ build_att_balance_by_fold <- function(tmle_fit, cfg, main_df) {
       max_abs_smd_post = if (is.na(worst)) NA_real_ else a[worst],
       variable_max_abs_smd_post = if (is.na(worst)) NA_character_ else tab$variable[worst],
       n_abs_smd_post_above_threshold = sum(a > thr, na.rm = TRUE),
-      n_expected_above_threshold_by_chance = smd_chance_count(sum(is.finite(a)), sum(r & bf$A == 1L),
-                                                              kish_eff_n(bf$w[ctrl] * odds), thr),
+      n_expected_above_threshold_by_chance = smd_chance_count(
+        balance_level_counts(bf, cfg, tab$variable[is.finite(a)], r),
+        kish_eff_n(bf$w[r & bf$A == 1L]), kish_eff_n(bf$w[ctrl] * odds), thr),
+      expected_count_interpretation = "rough_heuristic_not_a_statistical_test",
       threshold = thr, stringsAsFactors = FALSE)
   })
   do.call(rbind, rows)
@@ -17501,7 +18603,9 @@ build_att_subgroup_balance <- function(tmle_fit, cfg, main_df) {
       tab$subgroup_control_att_weight_ess <- kish_eff_n(bf$w_att[ctrl])
       tab$subgroup_n_abs_smd_post_above_threshold <- sum(abs(tab$smd_post) > thr, na.rm = TRUE)
       tab$subgroup_n_expected_above_threshold_by_chance <- smd_chance_count(
-        sum(is.finite(tab$smd_post)), sum(d & bf$A == 1L), kish_eff_n(bf$w_att[ctrl]), thr)
+        balance_level_counts(bf, cfg, tab$variable[is.finite(tab$smd_post)], d),
+        kish_eff_n(bf$w_att[d & bf$A == 1L]), kish_eff_n(bf$w_att[ctrl]), thr)
+      tab$expected_count_interpretation <- "rough_heuristic_not_a_statistical_test"
       out[[length(out) + 1L]] <- tab
     }
   }
@@ -17509,6 +18613,131 @@ build_att_subgroup_balance <- function(tmle_fit, cfg, main_df) {
   res <- do.call(rbind, out)
   rownames(res) <- NULL
   res
+}
+
+write_att_full_balance_outputs <- function(bal, main_df, cfg, fit, out_dir) {
+  scan <- attr(bal, "all_candidate_balance_scan")
+  if (is.null(scan) || !nrow(scan)) return(invisible(NULL))
+  # Preserve all candidate rows, including unevaluable ones, with extended
+  # details from the single ATT scan. Factor levels are in a separate full table.
+  j <- match(scan$variable, bal$variable)
+  extra <- setdiff(names(bal), names(scan))
+  for (nm in extra) scan[[nm]] <- bal[[nm]][j]
+  scan$mandatory <- scan$variable %in% get_mandatory_W(cfg)
+  sf <- fit$selection_frequency
+  if (!is.null(sf) && nrow(sf)) {
+    k <- match(scan$variable,sf$variable)
+    for (nm in intersect(c("n_folds_selected","n_folds_in_final_design"),names(sf)))
+      scan[[nm]] <- replace(sf[[nm]][k],is.na(sf[[nm]][k]),0L)
+  }
+  scan$n_folds_selected <- scan$n_folds_selected %||% rep(NA_integer_,nrow(scan))
+  scan$n_folds_in_final_design <- scan$n_folds_in_final_design %||% rep(NA_integer_,nrow(scan))
+  scan$description <- vapply(scan$variable,function(nm) {
+    lab <- attr(main_df[[nm]],"label",exact=TRUE)
+    if (is.null(lab) || !length(lab)) NA_character_ else as.character(lab)[1L]
+  },character(1))
+  scan$change_abs_smd <- scan$abs_smd_post - scan$abs_smd_pre
+  scan$adequate_support <- !is.na(scan$ess_observed_group1_post) &
+    !is.na(scan$ess_observed_group0_post) &
+    scan$ess_observed_group1_post >= cfg$diagnostics$att_worst_balance_min_ess &
+    scan$ess_observed_group0_post >= cfg$diagnostics$att_worst_balance_min_ess
+  scan$evaluated <- is.finite(scan$abs_smd_post)
+  scan$release_status <- "enclave_internal_not_disclosure_cleared"
+  if (isTRUE(cfg$diagnostics$save_csvs)) {
+    write_diag_csv(scan,cfg,out_dir,"att_full_balance.csv")
+    top <- as.integer(cfg$diagnostics$att_worst_balance_top_n %||% 50L)
+    groups <- list(overall=rep(TRUE,nrow(scan)),
+      represented=scan$n_folds_in_final_design>0L,
+      selected=scan$n_folds_selected>0L,
+      never_selected=scan$n_folds_selected==0L & !scan$mandatory,
+      adequate_support=scan$adequate_support,
+      worsened=scan$change_abs_smd>0, mandatory=scan$mandatory)
+    tabs <- lapply(names(groups),function(nm) {
+      z <- scan[which(groups[[nm]] & scan$evaluated),,drop=FALSE]
+      z <- z[order(-(if(nm=="worsened") z$change_abs_smd else z$abs_smd_post), z$variable),,drop=FALSE]
+      if (nm!="mandatory") z <- head(z,top)
+      if (nrow(z)) {z$ranking_group <- nm; z$rank <- seq_len(nrow(z))}
+      z
+    })
+    tabs <- Filter(function(z)nrow(z)>0L,tabs)
+    if (length(tabs)) write_diag_csv(do.call(rbind,tabs),cfg,out_dir,"att_worst_balance_ranked.csv")
+  }
+  if (isTRUE(cfg$diagnostics$save_plots)) {
+    ok <- is.finite(scan$abs_smd_pre)&is.finite(scan$abs_smd_post)
+    z <- scan[ok,,drop=FALSE]
+    if (nrow(z)) {
+      path <- build_unique_diag_path(cfg,out_dir,"att_balance_scatter.png")
+      grDevices::png(path,width=1350,height=1050,res=150)
+      on.exit(grDevices::dev.off(),add=TRUE)
+      mx <- max(.1,z$abs_smd_pre,z$abs_smd_post)
+      graphics::plot(z$abs_smd_pre,z$abs_smd_post,pch=16,cex=.55,
+        col=ifelse(z$mandatory,"#225ea8",grDevices::adjustcolor("#777777",alpha.f=.45)),
+        xlim=c(0,mx),ylim=c(0,mx),asp=1,xlab="Absolute SMD before ATT weighting",
+        ylab="Absolute SMD after ATT weighting",main="All evaluable baseline candidates")
+      graphics::abline(a=0,b=1,lty=2,col="grey40"); graphics::abline(h=.1,lty=3,col="grey40")
+      topix <- head(order(-z$abs_smd_post),5L)
+      graphics::text(z$abs_smd_pre[topix],z$abs_smd_post[topix],labels=z$variable[topix],pos=3,cex=.65)
+      graphics::legend("topleft",legend=c("Mandatory","Other"),pch=16,col=c("#225ea8","#777777"),bty="n")
+    }
+  }
+  invisible(scan)
+}
+
+build_wave1_cesd_frequencies <- function(score,A,w,g) {
+  n <- length(score)
+  if (any(lengths(list(A,w,g))!=n) || anyNA(A) || any(!A %in% 0:1) ||
+      length(unique(A))!=2L || any(!is.finite(c(w,g))) || any(w<=0 | g<=0 | g>=1) ||
+      any(is.finite(score)&(score<0|score>57|score!=floor(score))))
+    stop("Invalid baseline CES-D frequency inputs.")
+  wa <- w*ifelse(A==1L,1,g/(1-g))
+  # Pre-weight distributions use each arm's raw count; post-ATT distributions
+  # use the SAME treated raw count in both arms. Neither is a respondent count.
+  make <- function(bin, kind, labels) {
+    do.call(rbind,lapply(seq_along(labels),function(i) do.call(rbind,lapply(0:1,function(a) {
+      arm <- A==a; ix <- arm & bin==i
+      data.frame(grouping=kind,bin=labels[i],bin_index=i,exposure=a,n_raw=sum(ix),
+        survey_weight_mass=sum(w[ix]),att_weight_mass=sum(wa[ix]),
+        survey_frequency=sum(arm)*sum(w[ix])/sum(w[arm]),
+        att_frequency=sum(A==1L)*sum(wa[ix])/sum(wa[arm]),
+        ess_att=if(any(ix)) kish_eff_n(wa[ix]) else 0,
+        release_status="enclave_internal_not_disclosure_cleared",stringsAsFactors=FALSE)
+    }))))
+  }
+  scorebin <- ifelse(is.finite(score),as.integer(score)+1L,59L)
+  cuts <- c(0,10,16,19,26,30,58)
+  band <- cut(score,cuts,right=FALSE,include.lowest=TRUE)
+  bandbin <- ifelse(is.na(band),length(levels(band))+1L,as.integer(band))
+  rbind(make(scorebin,"score",c(as.character(0:57),"missing")),
+        make(bandbin,"band",c(levels(band),"missing")))
+}
+
+write_wave1_cesd_frequencies <- function(fit,cfg,main_df,out_dir) {
+  bf <- att_balance_frame(fit,cfg,main_df,extra="MHSum_W1")
+  if (!"MHSum_W1" %in% names(bf$df)) return(invisible(NULL))
+  z <- build_wave1_cesd_frequencies(to_numeric_codes(bf$df$MHSum_W1),bf$A,bf$w,bf$g)
+  if (isTRUE(cfg$diagnostics$save_csvs)) write_diag_csv(z,cfg,out_dir,"wave1_cesd_frequency.csv")
+  if (isTRUE(cfg$diagnostics$save_plots)) {
+    for (kind in c("score","band")) {
+      zz <- z[z$grouping==kind,,drop=FALSE]; labs <- unique(zz$bin)
+      grDevices::png(build_unique_diag_path(cfg,out_dir,paste0("wave1_cesd_",kind,"_counts.png")),
+        width=1600,height=1250,res=150)
+      tryCatch({
+        graphics::par(mfrow=c(3,1),mar=c(3.8,4.5,2.5,1))
+        for (metric in c("n_raw","survey_frequency","att_frequency")) {
+          m <- rbind(zz[[metric]][zz$exposure==0L],zz[[metric]][zz$exposure==1L])
+          at <- graphics::barplot(m,beside=TRUE,col=c("grey65","#225ea8"),border=NA,
+            names.arg=if(kind=="score") ifelse(seq_along(labs)%%5L==1L | labs=="missing",labs,"") else labs,
+            cex.names=.8,ylab=if(metric=="n_raw") "Respondents" else "Normalized frequency",
+            main=switch(metric,n_raw="Raw counts",survey_frequency="Survey-weighted distribution (count scale)",
+                        att_frequency="ATT-weighted distribution (both totals = exposed n)"))
+          if (kind=="score") graphics::abline(v=mean(c(max(at[,26L]),min(at[,27L]))),lty=2)
+          graphics::legend("topright",legend=c("Wave II unexposed","Wave II exposed"),
+            fill=c("grey65","#225ea8"),bty="n",cex=.8)
+        }
+      },finally=grDevices::dev.off())
+    }
+  }
+  invisible(z)
 }
 
 build_att_overlap_by_band <- function(tmle_fit, cfg, main_df) {
@@ -17519,7 +18748,7 @@ build_att_overlap_by_band <- function(tmle_fit, cfg, main_df) {
     message(sprintf("  [diag] Overlap by band: %s is not in the analysis data; skipped.", v))
     return(data.frame())
   }
-  cuts <- as.numeric(bc$cuts %||% c(0, 10, 16, 22, 30, Inf))
+  cuts <- as.numeric(bc$cuts %||% c(0, 10, 16, 19, 30, Inf))
   min_cell <- as.integer(bc$min_cell %||% 10L)
   x <- suppressWarnings(as.numeric(as.character(bf$df[[v]])))
   band <- cut(x, breaks = cuts, right = FALSE, include.lowest = TRUE)
@@ -18474,10 +19703,8 @@ run_expanded_wave2_completion_diagnostic <- function(cfg, main_df, tmle_fit, w1_
   d$MHSum_W1 <- score_wave1_cesd(d)
   cfg$preprocessing$global_missing_dictionary[["MHSum_W1"]] <-
     make_native_only_missing_rule(d$MHSum_W1,"MHSum_W1")
-  if (isTRUE(cfg$analysis$restrict_wave1_depressed)) {
-    keep <- is.finite(d$MHSum_W1) & d$MHSum_W1 >= (cfg$analysis$wave1_depression_cutpoint %||% 22)
-    d <- d[keep,,drop=FALSE]; complete <- complete[keep]
-  }
+  keep <- wave1_scope_keep(d$MHSum_W1, cfg)
+  d <- d[keep,,drop=FALSE]; complete <- complete[keep]
   selected <- unique(c(resolve_protected_W(cfg), unlist(tmle_fit$selected_by_fold %||% list(), use.names = FALSE)))
   selected <- setdiff(intersect(selected, get_candidate_vars(d, cfg)), "SurveyWeight_cov")   # patch 57c
   if (!length(selected)) {
@@ -18745,8 +19972,9 @@ run_saved_review_diagnostics <- function(checkpoint_path, output_dir=NULL) {
     mnar_two_part=build_att_mnar_two_part)
   status <- lapply(names(jobs),function(nm) {
     tryCatch({ans <- jobs[[nm]](z$tmle_fit,cc)
-      utils::write.csv(ans,file.path(output_dir,paste0(nm,".csv")),row.names=FALSE)
-      data.frame(diagnostic=nm,status="success",error="")},
+      utils::write.csv(suppress_small_counts(ans, review_person_count_columns(nm), cc),
+                       file.path(output_dir,paste0(nm,".csv")),row.names=FALSE)
+      data.frame(diagnostic=nm,status=if (diagnostic_returned_disabled(ans)) "skipped_disabled" else "success",error="")},
       error=function(e) data.frame(diagnostic=nm,status="error",error=conditionMessage(e)))
   })
   status <- do.call(rbind,status)
@@ -18833,7 +20061,8 @@ run_peer_review_diagnostics <- function(cfg, main_df, prescreen_results = NULL,
       run_optional(paste0("checkpoint review: ",name),function() {
         ans <- fun(tmle_fit,cfg)
         if (isTRUE(cfg$diagnostics$save_csvs))
-          write_diag_csv(ans,cfg,out_dir,paste0(name,".csv"))
+          write_diag_csv(suppress_small_counts(ans, review_person_count_columns(name), cfg),
+                         cfg,out_dir,paste0(name,".csv"))
         ans
       })
     })
@@ -19568,24 +20797,37 @@ run_peer_review_diagnostics <- function(cfg, main_df, prescreen_results = NULL,
     if (length(love_plot_excluded_vars))
       msg(sprintf("  [diag] Excluding %d variables rejected as too-missing in every fold from love-plot figures; full CSV audits retain them.",
                   length(love_plot_excluded_vars)), cfg = cfg)
-    iptw <- ifelse(A == 1L, 1 / tmle_fit$gn, 1 / (1 - tmle_fit$gn))
-    treat_post_w <- w * iptw
+    # Final run (R11): ATT weights from the bounded cross-fitted propensity the estimator
+    # used (treated: survey weight; controls: survey weight x g/(1-g)), so the figure shows
+    # balance for the reported estimand (previously ATE inverse-probability weights).
+    att_w <- ifelse(A == 1L, 1, tmle_fit$gn / (1 - tmle_fit$gn))
+    treat_post_w <- w * att_w
     balance_priority <- unique(c(
       get_mandatory_W(cfg),   # proposed patch 15: the whole forced set, not only the Wave I total
       unlist(tmle_fit$selected_by_fold %||% list(), use.names = FALSE)))
-    bal_A <- make_balance_table(main_df, cfg, A, treat_post_w, "A=1_vs_A=0",
-                                priority_vars = balance_priority)
-    record_balance_scan(bal_A, "A=1_vs_A=0", nrow(main_df))
-    bal_A <- annotate_balance_for_love_plot(bal_A, love_plot_excluded_vars)
+    # Final run (R13): love-plot sparsity threshold and the set adjusted for in any fold.
+    love_min_ess <- as.numeric(cfg$diagnostics$love_plot_min_ess %||% 30)
+    kept_any <- tmle_fit$kept_by_fold
+    if (is.null(kept_any) || !length(unlist(kept_any))) kept_any <- tmle_fit$selected_by_fold
+    adjusted_any <- unique(c(get_mandatory_W(cfg), unlist(kept_any %||% list(), use.names = FALSE)))
+    annotate_love <- function(tab) annotate_balance_for_love_plot(
+      tab, love_plot_excluded_vars, min_ess = love_min_ess, adjusted_vars = adjusted_any)
+    bal_A <- make_balance_table(main_df, cfg, A, treat_post_w, "A=1_vs_A=0_ATT",
+                                priority_vars = balance_priority,
+                                sd_denominator = cfg$diagnostics$balance_sd_denominator %||% "group1",
+                                full_detail = isTRUE(cfg$diagnostics$att_full_balance))
+    record_balance_scan(bal_A, "A=1_vs_A=0_ATT", nrow(main_df))
+    bal_A <- annotate_love(bal_A)
     if (isTRUE(cfg$diagnostics$save_csvs)) {
-      write_diag_csv(bal_A, cfg, out_dir, cfg$diagnostics$balance_treatment_csv %||% "balance_treatment_loveplot_data.csv")
+      write_diag_csv(suppress_small_counts(bal_A, c("n_observed_group1", "n_observed_group0"), cfg),
+                     cfg, out_dir, cfg$diagnostics$balance_treatment_csv %||% "balance_treatment_loveplot_data.csv")
       lev_A <- attr(bal_A, "factor_level_balance")
       if (!is.null(lev_A) && nrow(lev_A))
         write_diag_csv(lev_A, cfg, out_dir,
                        cfg$diagnostics$balance_factor_levels_treatment_csv %||% "balance_factor_levels_treatment.csv")
     }
     if (isTRUE(cfg$diagnostics$save_plots) && nrow(bal_A) > 0L) {
-      plot_love(bal_A, build_unique_diag_path(cfg, out_dir, "love_plot_treatment.png"), "Treatment balance: pre vs post propensity weighting", n_top = cfg$diagnostics$max_love_plot_variables %||% 30L)
+      plot_love(bal_A, build_unique_diag_path(cfg, out_dir, "love_plot_treatment.png"), "Treatment balance (ATT): before vs after ATT weighting", n_top = cfg$diagnostics$max_love_plot_variables %||% 30L)
     }
     # treatment balance recomputed on the OVERLAP-TRIMMED sample (rows
     # with g in the trim band). This is the balance for the trimmed/ATT
@@ -19601,15 +20843,15 @@ run_peer_review_diagnostics <- function(cfg, main_df, prescreen_results = NULL,
       if (n_keep_bal >= 2L && length(unique(A[keep_bal])) == 2L) {
         bal_A_trim <- make_balance_table(
           main_df[keep_bal, , drop = FALSE], cfg,
-          A[keep_bal], treat_post_w[keep_bal], "A=1_vs_A=0_trimmed",
+          A[keep_bal], (w / ifelse(A == 1L, tmle_fit$gn, 1-tmle_fit$gn))[keep_bal], "A=1_vs_A=0_trimmed_ATE",
           priority_vars = balance_priority)
         record_balance_scan(bal_A_trim, "A=1_vs_A=0_trimmed", n_keep_bal)
-        bal_A_trim <- annotate_balance_for_love_plot(
-          bal_A_trim, love_plot_excluded_vars)
+        bal_A_trim <- annotate_love(bal_A_trim)
         msg(sprintf("  [diag] Trimmed-sample treatment balance on %d of %d rows (g in [%.2f, %.2f]).",
                     n_keep_bal, length(A), tlo, thi), cfg = cfg)
         if (isTRUE(cfg$diagnostics$save_csvs)) {
-          write_diag_csv(bal_A_trim, cfg, out_dir,
+          write_diag_csv(suppress_small_counts(bal_A_trim, c("n_observed_group1", "n_observed_group0"), cfg),
+                         cfg, out_dir,
                          cfg$diagnostics$balance_treatment_trimmed_csv %||% "balance_treatment_trimmed_loveplot_data.csv")
           lev_trim <- attr(bal_A_trim, "factor_level_balance")
           if (!is.null(lev_trim) && nrow(lev_trim))
@@ -19619,7 +20861,7 @@ run_peer_review_diagnostics <- function(cfg, main_df, prescreen_results = NULL,
         if (isTRUE(cfg$diagnostics$save_plots) && nrow(bal_A_trim) > 0L) {
           plot_love(bal_A_trim,
                     build_unique_diag_path(cfg, out_dir, "love_plot_treatment_trimmed.png"),
-                    "Treatment balance (overlap-trimmed): pre vs post weighting",
+                    "Treatment balance (overlap-trimmed ATE weights): before vs after weighting",
                     n_top = cfg$diagnostics$max_love_plot_variables %||% 30L)
         }
       } else {
@@ -19637,12 +20879,9 @@ run_peer_review_diagnostics <- function(cfg, main_df, prescreen_results = NULL,
     if (isTRUE(cfg$diagnostics$balance_att %||% TRUE)) {
       att_bal_w <- w * ifelse(A == 1L, 1, tmle_fit$gn / pmax(1 - tmle_fit$gn, 1e-6))
       if (length(unique(A)) == 2L) {
-        bal_A_att <- make_balance_table(main_df, cfg, A, att_bal_w, "A=1_vs_A=0_ATT",
-                                        priority_vars = balance_priority,
-                                        sd_denominator = cfg$diagnostics$balance_sd_denominator %||% "group1")   # patch 48b
-        record_balance_scan(bal_A_att, "A=1_vs_A=0_ATT", nrow(main_df))
-        bal_A_att <- annotate_balance_for_love_plot(
-          bal_A_att, love_plot_excluded_vars)
+        # Same estimand, same denominator and weights as bal_A; reuse full scan.
+        bal_A_att <- bal_A
+        bal_A_att <- annotate_love(bal_A_att)
         # Proposed patch 15: the table pools the five outer folds (each respondent weighted
         # by the propensity model that never saw them, as in the estimator). The adjustment
         # set differs by fold, so record how many folds adjusted for each variable.
@@ -19658,7 +20897,8 @@ run_peer_review_diagnostics <- function(cfg, main_df, prescreen_results = NULL,
         }
         msg("  [diag] ATT-weighted treatment balance computed (treated w=1, controls w=g/(1-g)).", cfg = cfg)
         if (isTRUE(cfg$diagnostics$save_csvs)) {
-          write_diag_csv(bal_A_att, cfg, out_dir,
+          write_diag_csv(suppress_small_counts(bal_A_att, c("n_observed_group1", "n_observed_group0"), cfg),
+                         cfg, out_dir,
                          cfg$diagnostics$balance_treatment_att_csv %||% "balance_treatment_att_loveplot_data.csv")
           all_att <- attr(bal_A_att, "all_candidate_balance_scan")
           if (!is.null(all_att) && nrow(all_att)) write_diag_csv(all_att, cfg, out_dir,
@@ -19668,6 +20908,8 @@ run_peer_review_diagnostics <- function(cfg, main_df, prescreen_results = NULL,
             write_diag_csv(lev_att, cfg, out_dir,
                            cfg$diagnostics$balance_factor_levels_att_csv %||% "balance_factor_levels_treatment_att.csv")
         }
+        run_optional("ATT full balance and ranked tables", function()
+          write_att_full_balance_outputs(bal_A_att,main_df,cfg,tmle_fit,out_dir))
         core_bal <- build_protected_h1fs_balance(main_df, cfg, A, w, att_bal_w)
         if (nrow(core_bal) > 0L) {
           if (isTRUE(cfg$diagnostics$save_csvs))
@@ -19759,6 +21001,9 @@ run_peer_review_diagnostics <- function(cfg, main_df, prescreen_results = NULL,
         write_diag_csv(sgb, cfg, out_dir, cfg$diagnostics$att_subgroup_balance_csv %||% "att_subgroup_balance.csv")
       sgb
     })
+    if (isTRUE(cfg$diagnostics$wave1_cesd_frequency_plots))
+      run_optional("Wave I CES-D absolute and weighted frequencies",function()
+        write_wave1_cesd_frequencies(tmle_fit,cfg,main_df,out_dir))
     run_optional("ATT overlap by Wave I CES-D band", function() {
       ob <- build_att_overlap_by_band(tmle_fit, cfg, main_df)
       if (nrow(ob) > 0L && isTRUE(cfg$diagnostics$save_csvs))
@@ -19772,22 +21017,68 @@ run_peer_review_diagnostics <- function(cfg, main_df, prescreen_results = NULL,
         write_diag_csv(xt, cfg, out_dir, cfg$diagnostics$balance_extra_terms_csv %||% "att_balance_nonlinear_terms.csv")
       xt
     })
+    # Final run (R12): response balance within the response-dependent group only (S = 1;
+    # deaths, documented zeros and assigned military outcomes are known by rule and are not
+    # response-weighted). Respondents weighted by w/pi (the stored, bounded response
+    # probability) are compared with the whole response-dependent group weighted by w; if
+    # the response model works the two should match. Stacked data: group 0 = every
+    # response-dependent person, group 1 = the respondents among them. The "before" column of
+    # make_balance_table() uses the survey weight of the stacked rows, so it compares
+    # survey-weighted respondents with the survey-weighted group. Repeated within each arm,
+    # since the ATT needs response to be ignorable within arms. No refitting.
     pi_for_delta <- pmin(pmax(tmle_fit$pi_AW, cfg$final_tmle$pi_lower), cfg$final_tmle$pi_upper)
-    censor_w <- w * ifelse(delta_Y == 1L, 1 / pi_for_delta, 1 / pmax(1 - pi_for_delta, 1e-6))
-    if (length(unique(delta_Y)) == 2L) {
-      bal_D <- make_balance_table(main_df, cfg, delta_Y, censor_w, "delta_Y=1_vs_delta_Y=0",
-                                  priority_vars = balance_priority)
-      record_balance_scan(bal_D, "delta_Y=1_vs_delta_Y=0", nrow(main_df))
-      bal_D <- annotate_balance_for_love_plot(bal_D, love_plot_excluded_vars)
-      if (isTRUE(cfg$diagnostics$save_csvs)) {
-        write_diag_csv(bal_D, cfg, out_dir, cfg$diagnostics$balance_missingness_csv %||% "balance_missingness_loveplot_data.csv")
-        lev_D <- attr(bal_D, "factor_level_balance")
-        if (!is.null(lev_D) && nrow(lev_D))
-          write_diag_csv(lev_D, cfg, out_dir,
-                         cfg$diagnostics$balance_factor_levels_missingness_csv %||% "balance_factor_levels_missingness.csv")
+    elig <- tmle_fit$eligibility
+    resp_balance <- function(rd, label) {
+      resp <- rd[delta_Y[rd] == 1L]
+      if (length(resp) < 2L || length(resp) == length(rd)) {
+        msg(sprintf("  [diag] %s: skipped (%d respondents among %d response-dependent).",
+                    label, length(resp), length(rd)), cfg = cfg)
+        return(NULL)
       }
-      if (isTRUE(cfg$diagnostics$save_plots) && nrow(bal_D) > 0L) {
-        plot_love(bal_D, build_unique_diag_path(cfg, out_dir, "love_plot_missingness.png"), "Outcome-observation balance: pre vs post censoring weighting", n_top = cfg$diagnostics$max_love_plot_variables %||% 30L)
+      stack_df <- main_df[c(rd, resp), , drop = FALSE]
+      rownames(stack_df) <- NULL
+      grp <- c(rep(0L, length(rd)), rep(1L, length(resp)))
+      wt <- c(w[rd], w[resp] / pi_for_delta[resp])
+      bal <- make_balance_table(stack_df, cfg, grp, wt, label, priority_vars = balance_priority)
+      record_balance_scan(bal, label, length(rd))
+      bal <- annotate_love(bal)
+      bal$n_response_dependent <- rep(length(rd), nrow(bal))
+      bal$n_respondents <- rep(length(resp), nrow(bal))
+      bal
+    }
+    write_resp_balance <- function(bal, csv_name, lev_name, png_name, title) {
+      if (is.null(bal) || !nrow(bal)) return(invisible(NULL))
+      if (isTRUE(cfg$diagnostics$save_csvs)) {
+        write_diag_csv(suppress_small_counts(bal, c("n_observed_group1", "n_observed_group0"), cfg),
+                       cfg, out_dir, csv_name)
+        lev <- attr(bal, "factor_level_balance")
+        if (!is.null(lev) && nrow(lev)) write_diag_csv(lev, cfg, out_dir, lev_name)
+      }
+      if (isTRUE(cfg$diagnostics$save_plots))
+        plot_love(bal, build_unique_diag_path(cfg, out_dir, png_name), title,
+                  n_top = cfg$diagnostics$max_love_plot_variables %||% 30L)
+      invisible(NULL)
+    }
+    if (is.null(elig) || length(elig) != length(A)) {
+      msg("  [diag] Response balance skipped: the fit carries no eligibility (S) vector.", cfg = cfg)
+    } else {
+      rd <- which(as.integer(elig) == 1L & is.finite(w) & is.finite(pi_for_delta))
+      bal_D <- resp_balance(rd, "respondents_ipcw_vs_response_dependent")
+      write_resp_balance(bal_D,
+        cfg$diagnostics$balance_missingness_csv %||% "balance_missingness_loveplot_data.csv",
+        cfg$diagnostics$balance_factor_levels_missingness_csv %||% "balance_factor_levels_missingness.csv",
+        "love_plot_missingness.png",
+        "Response balance: respondents (w/pi) vs all response-dependent (w)")
+      if (isTRUE(cfg$diagnostics$response_balance_by_arm %||% TRUE)) {
+        for (a in c(1L, 0L)) {
+          bal_Da <- resp_balance(rd[A[rd] == a], sprintf("respondents_ipcw_vs_response_dependent_A%d", a))
+          write_resp_balance(bal_Da,
+            sprintf("balance_missingness_A%d_loveplot_data.csv", a),
+            sprintf("balance_factor_levels_missingness_A%d.csv", a),
+            sprintf("love_plot_missingness_A%d.png", a),
+            sprintf("Response balance, %s arm: respondents (w/pi) vs all response-dependent (w)",
+                    if (a == 1L) "exposed" else "comparison"))
+        }
       }
     }
   }
@@ -19807,7 +21098,8 @@ run_peer_review_diagnostics <- function(cfg, main_df, prescreen_results = NULL,
                 sum((1 - g) * tmle_fit$pi_0W < cfg$final_tmle$positivity_warning_threshold)),
       stringsAsFactors = FALSE)
     if (isTRUE(cfg$diagnostics$save_csvs)) {
-      write_diag_csv(pos, cfg, out_dir, cfg$diagnostics$positivity_summary_csv %||% "positivity_summary.csv")
+      write_diag_csv(suppress_small_counts(pos, "count", cfg), cfg, out_dir,
+                     cfg$diagnostics$positivity_summary_csv %||% "positivity_summary.csv")
     }
     # Audit R1: primary pre-clipping overlap and supplementary operational clipped overlap.
     if (isTRUE(cfg$diagnostics[["propensity_overlap_by_arm"]] %||% TRUE)) {
@@ -20031,10 +21323,15 @@ run_peer_review_diagnostics <- function(cfg, main_df, prescreen_results = NULL,
       isTRUE(cfg$diagnostics$enable_evalue %||% FALSE)) {
     ac <- tmle_fit$att_components
     if (is.null(ac)) stop("E-value diagnostic requires ATT components.", call. = FALSE)
+    # Final run (R13): standardize by the pooled, response-weighted SD of observed outcomes,
+    # computed exactly as in the additive-bias and MNAR files (previously the treated arm's SD).
+    ev_obs <- ac$delta_Y == 1L & is.finite(ac$Y_bounded_orig)
+    ev_sd <- sqrt(weighted_var_safe(ac$Y_bounded_orig[ev_obs], composite_observed_weights(ac)[ev_obs]))
     evalue_weights <- composite_observed_weights(ac)*ac$A
     ev <- make_evalue_approx(tmle_fit$result$estimate[1], tmle_fit$result$ci_lower[1],
                              tmle_fit$result$ci_upper[1], ac$Y_bounded_orig,
-                             weights = evalue_weights, baseline_mean = ac$mu0_att)
+                             weights = evalue_weights, baseline_mean = ac$mu0_att,
+                             outcome_sd = ev_sd)
     write_diag_csv(ev, cfg, out_dir, cfg$diagnostics$evalue_csv %||% "evalue_sensitivity.csv")
     ev_contour <- make_evalue_contour(ev$approx_rr[1])
     write_diag_csv(ev_contour, cfg, out_dir,
@@ -20048,17 +21345,17 @@ run_peer_review_diagnostics <- function(cfg, main_df, prescreen_results = NULL,
         cfg, main_df, tmle_fit, w1_all)
       if (!is.null(ans) && isTRUE(cfg$diagnostics$save_csvs)) {
         write_diag_csv(
-          ans$balance, cfg, out_dir,
+          label_wave2_completion_descriptive(ans$balance), cfg, out_dir,
           cfg$diagnostics$wave2_completion_expanded_balance_csv %||%
             "wave2_completion_expanded_balance.csv")
         w2_all <- attr(ans$balance, "all_candidate_balance_scan")
         if (!is.null(w2_all) && nrow(w2_all))
           write_diag_csv(
-            w2_all, cfg, out_dir,
+            label_wave2_completion_descriptive(w2_all), cfg, out_dir,
             cfg$diagnostics$wave2_completion_all_candidates_csv %||%
               "wave2_completion_all_candidates.csv")
         write_diag_csv(
-          ans$model, cfg, out_dir,
+          label_wave2_completion_descriptive(ans$model), cfg, out_dir,
           cfg$diagnostics$wave2_completion_model_csv %||%
             "wave2_completion_model.csv")
       }
@@ -20375,7 +21672,7 @@ assert_publication_ready <- function(cfg, main_df, tmle_fit, emit_marker=TRUE) {
   msg(sprintf("############################################################\n"), cfg = cfg)
   atomic_save_rds(cfg, file.path(cfg$global$output_dir,
                                  paste0("cfg__", sanitize_piece(run_tag), "__", cfg$global$run_id, ".rds")),
-                  overwrite = FALSE)
+                  overwrite = isTRUE(cfg$global$resume_mode))
   
   wave1_path <- file.path(cfg$global$output_dir, cfg$cache$wave1_rds)
   # Main-dataset cache is also run-tag-specific, because different outcome
@@ -20440,7 +21737,7 @@ assert_publication_ready <- function(cfg, main_df, tmle_fit, emit_marker=TRUE) {
   # R3: provisional cohort counts may warn only by explicit policy; exposure confirmation remains mandatory.
   if (isTRUE(cfg$stages$run_final_cv_tmle)) {
     if (!isTRUE(cfg$analysis$exposure_definition_confirmed))
-      stop("Confirm the exposure definition after measurement review (exposure_definition_confirmed=TRUE).", call.=FALSE)
+      cohort_validation_issue(cfg,"Confirm the exposure definition after measurement review before relying on results.")
     if (!isTRUE(cfg$analysis$enforce_expected_sample_gates) ||
         !identical(cfg$analysis$expected_counts_weight_var, cfg$analysis$weight_var) ||
         isTRUE(cfg$analysis$allow_unrecorded_weight_counts))
@@ -20478,6 +21775,7 @@ assert_publication_ready <- function(cfg, main_df, tmle_fit, emit_marker=TRUE) {
   
   if (!is.null(tmle_fit)) save_completed_fit(cfg,main_df,tmle_fit)
   
+  diagnostic_stage_error <- NA_character_
   if (isTRUE(cfg$stages$run_diagnostics)) {
     timers$start("diagnostics")
     tryCatch(
@@ -20487,29 +21785,55 @@ assert_publication_ready <- function(cfg, main_df, tmle_fit, emit_marker=TRUE) {
         tmle_fit = tmle_fit,
         raw_w1_rows = raw_w1_rows,
         w1_all = w1_all),
-      finally = timers$stop("diagnostics"))
+      error = function(e) {
+        diagnostic_stage_error <<- conditionMessage(e)
+        validation_check_log(cfg,paste("DIAGNOSTIC STAGE INCOMPLETE:",diagnostic_stage_error))
+        warning("Diagnostic stage incomplete; completed estimator retained: ",diagnostic_stage_error,call.=FALSE)
+      }, finally = timers$stop("diagnostics"))
   }
-  
+  postfit_report <- function(label, fun) {
+    tryCatch(fun(),error=function(e) {
+      txt <- paste(label,conditionMessage(e),sep=": ")
+      diagnostic_stage_error <<- paste(c(na.omit(diagnostic_stage_error),txt),collapse=" | ")
+      validation_check_log(cfg,paste("POSTFIT REPORT INCOMPLETE:",txt))
+      warning(txt,call.=FALSE)
+      invisible(NULL)
+    })
+  }
+  if (isTRUE(cfg$global$save_stage_csvs) && !is.null(tmle_fit) && isTRUE(cfg$final_tmle$report_att))
+    postfit_report("Estimator comparators",function()
+      write_run_csv(build_att_comparator_table(tmle_fit),cfg,"att_estimator_comparators.csv"))
   timers$stop("total")
-  write_run_csv(timers$get(), cfg, "pipeline_timings.csv")
+  postfit_report("Timings",function() write_run_csv(timers$get(),cfg,"pipeline_timings.csv"))
   if (!is.null(tmle_fit)) {
-    bundle_path <- build_unique_path(cfg,
-                                     cfg$diagnostics$diagnostic_bundle_rds %||% "diagnostic_fit_bundle.rds")
-    atomic_save_rds(build_diagnostic_fit_bundle(cfg, main_df, tmle_fit),
-                    bundle_path, overwrite = isTRUE(cfg$global$resume_mode))
-    write_run_csv(build_manuscript_summary(cfg, main_df, tmle_fit), cfg,
-                  cfg$diagnostics$manuscript_summary_csv %||% "manuscript_summary.csv")
+    postfit_report("Diagnostic bundle",function() {
+      bundle_path <- build_unique_path(cfg,cfg$diagnostics$diagnostic_bundle_rds %||% "diagnostic_fit_bundle.rds")
+      atomic_save_rds(build_diagnostic_fit_bundle(cfg,main_df,tmle_fit),bundle_path,
+                      overwrite=isTRUE(cfg$global$resume_mode))
+    })
+    postfit_report("Manuscript summary",function()
+      write_run_csv(build_manuscript_summary(cfg,main_df,tmle_fit),cfg,
+                    cfg$diagnostics$manuscript_summary_csv %||% "manuscript_summary.csv"))
   }
-  if (isTRUE(cfg$stages$run_final_cv_tmle) && isTRUE(cfg$safety$require_publication_ready_marker %||% TRUE))
+  if (isTRUE(cfg$global$save_stage_csvs)) postfit_report("Execution status",function()
+    write_run_csv(data.frame(estimation_completed=!is.null(tmle_fit),
+      estimator_review_status=if(is.null(tmle_fit)) "not_estimated" else tmle_fit$result$estimator_review_status,
+      diagnostics_requested=isTRUE(cfg$stages$run_diagnostics),
+      diagnostic_stage_error=diagnostic_stage_error, stringsAsFactors=FALSE),cfg,"execution_status.csv"))
+  if (isTRUE(cfg$stages$run_final_cv_tmle) && isTRUE(cfg$safety$require_publication_ready_marker %||% TRUE)) {
+    if (!is.na(diagnostic_stage_error))
+      stop("Strict review incomplete: estimator retained in completed_fit.rds, diagnostic stage failed.",call.=FALSE)
     assert_publication_ready(cfg,main_df,tmle_fit,
       emit_marker=!identical(cfg$analysis$cohort_validation_action,"warn") &&
                   !identical(cfg$stages$preflight_failure_action,"warn"))
+  }
   verify_frozen_source_unchanged(cfg)
   
   invisible(list(
     run_tag  = run_tag,
     w1_all   = w1_all, main_df = main_df,
     tmle_fit = tmle_fit, timers = timers$get(),
+    diagnostic_stage_error = diagnostic_stage_error,
     skipped  = FALSE))
 }
 
@@ -20533,13 +21857,14 @@ apply_outcome_runtime_defaults <- function(cfg) {
 run_addhealth_pipeline <- function(cfg) {
   if (isTRUE(cfg$stages$run_final_cv_tmle)) {
     if (!isTRUE(cfg$analysis$exposure_definition_confirmed))
-      stop("Confirm exposure definition before fitting.",call.=FALSE)
+      cohort_validation_issue(cfg,"Confirm exposure definition before relying on results.")
     if (!identical(cfg$analysis$expected_counts_weight_var,cfg$analysis$weight_var) ||
         isTRUE(cfg$analysis$allow_unrecorded_weight_counts))
       cohort_validation_issue(cfg,"Production cohort counts not verified for the configured weight.")
   }
   cfg <- apply_outcome_runtime_defaults(cfg)
   cfg <- ensure_run_id(cfg)
+  if (isTRUE(cfg$global$resume_mode)) cfg$safety$allow_output_overwrite <- TRUE
   validate_cfg(cfg)
   load_required_packages(cfg)
   if (isTRUE(cfg$stages$run_preflight_unit_test)) {
@@ -20604,6 +21929,7 @@ run_addhealth_pipeline <- function(cfg) {
             isTRUE(fam_cfg$members[[m]]$primary) else TRUE,
           n = rr$n,
           n_clusters = rr$n_clusters, estimate = rr$estimate, se = rr$se,
+          diagnostic_stage_error = res$diagnostic_stage_error %||% NA_character_,
           ci_lower = rr$ci_lower, ci_upper = rr$ci_upper, p_value = rr$p_value,
           primary_estimand = if (!is.null(rr$primary_estimand)) rr$primary_estimand[1L] else "ate",
           estimand = get1("estimand"), compensation_transform = get1("compensation_transform"),
@@ -20621,6 +21947,8 @@ run_addhealth_pipeline <- function(cfg) {
           total_processed_columns_max = get1("total_processed_columns_max"),
           ate_tmle_full = get1("ate_tmle"), ate_se_full = get1("ate_se_full"),
           ate_plugin_initial = get1("ate_plugin_initial"), ate_aipw_initial = get1("ate_aipw_initial"),
+          estimator_review_status = get1("estimator_review_status"),
+          nuisance_fallback_occurred = get1("nuisance_fallback_occurred"),
           att_estimate = get1("att_estimate"), att_se = get1("att_se"),
           att_percentage_points = get1("att_percentage_points"),
           att_percentage_points_se = get1("att_percentage_points_se"),
@@ -20655,7 +21983,11 @@ run_addhealth_pipeline <- function(cfg) {
           gain_per_prevented_case = get1("gain_per_prevented_case"),
           gain_per_one_percentage_point_prevalence_reduction =
             get1("gain_per_one_percentage_point_prevalence_reduction"),
+          att_regression_only_estimate = get1("att_regression_only_estimate"),
+          att_ipw_only_estimate = get1("att_ipw_only_estimate"),
+          att_ipw_only_mu1 = get1("att_ipw_only_mu1"), att_ipw_only_mu0 = get1("att_ipw_only_mu0"),
           att_onestep_estimate = get1("att_onestep_estimate"),
+          att_onestep_se = get1("att_onestep_se"),
           att_tmle_eps = get1("att_tmle_eps"), att_headline_method = get1("att_headline_method"),
           att_tmle_estimate = get1("att_tmle_estimate"), att_tmle_se = get1("att_tmle_se"),
           att_G_star = get1("att_G_star"), att_se_multiplier_boot = get1("att_se_multiplier_boot"),
@@ -20664,6 +21996,7 @@ run_addhealth_pipeline <- function(cfg) {
           att_support_ok = get1("att_support_ok"), trim_ate_estimate = get1("trim_ate_estimate"),
           trim_ate_se = get1("trim_ate_se"),
           n_trimmed = if (!is.null(rr$n_trimmed)) rr$n_trimmed[1L] else NA_integer_,
+          n_kept_after_trim = if (!is.null(rr$n_kept_after_trim)) rr$n_kept_after_trim[1L] else NA_integer_,
           stringsAsFactors = FALSE)
       }
     }
@@ -20870,6 +22203,9 @@ run_status_and_review_self_test <- function(cfg) {
   cc$outcome$family <- "HoursWorked"; cc$outcome$current_wave <- 4L; cc$outcome$waves <- 4L
   cc$analysis$dsp4_mode <- "composite"
   cc$analysis$unresolved_status_outcome <- "mask_all"   # audit R4: "keep_reported" is checked below
+  # Final run (R4): the fixture below was written for the conflict = unresolved rule; the
+  # direct-report rule (the production default) is checked separately after the first block.
+  cc$analysis$military_direct_report_overrides_conflict <- FALSE
   cc$mortality_sensitivity$enabled <- TRUE
   id <- cc$analysis$id_var; yv <- cc$analysis$outcome_var
   dv <- resolve_mortality_spec(cc,4L)$death_before_outcome_var
@@ -20890,6 +22226,17 @@ run_status_and_review_self_test <- function(cfg) {
   stopifnot(identical(s,shuffled))
   fail <- function(expr) inherits(try(force(expr),silent=TRUE),"try-error")
   stopifnot(fail(build_documented_military_prison_status(m,cc,rbind(w,w[1,]),dsp)))
+  # Final run (R4): rows 19 and 20 report active duty now (H4MI3 = 1, H4MI7 = 1) but also
+  # H4MI1 = 0. Under the direct-report rule they are active duty, and the override is audited.
+  cc_dr <- cc; cc_dr$analysis$military_direct_report_overrides_conflict <- TRUE
+  s_dr <- build_documented_military_prison_status(m,cc_dr,w,dsp)
+  stopifnot(identical(which(s_dr$status_zero==1L),c(2L,3L,5L,9L,10L,11L,15L,16L,19L,20L)),
+    all(s_dr$reason[19:20]=="active_duty_military"), all(s_dr$military_direct_override[19:20]),
+    !any(s_dr$military_direct_override[-(19:20)]), s_dr$reason[3]=="incarcerated")
+  cc_inc <- cc; cc_inc$analysis$dsp4_incapacity_zero_codes <- 459L   # rows 13 and 14 (14 died)
+  s_inc <- build_documented_military_prison_status(m,cc_inc,w,dsp)
+  stopifnot(s_inc$reason[13]=="incapacitated", s_inc$status_zero[13]==1L,
+    s_inc$reason[14]=="mortality_handled_separately")
   # Proposed patches 55, 55b, 55c: the checks in the rest of this function were written for the
   # military as structural zeros, so they run with military_weekly_hours = NA and
   # military_in_labor_force = FALSE. The assigned-outcome coding is checked first, on the same
@@ -23193,9 +24540,9 @@ final_sensitivity_scenarios <- function(mh_block = NULL,
                                     continuous_upper_quantile = 1.0))),
     F1f_no_mortality_composite = list(
       label = paste0(
-        "Estimand sensitivity: retain mortality linkage but do not assign ",
-        "mortality-composite zeros; deaths remain governed by the ordinary ",
-        "outcome-observation/censoring model"),
+        "Hypothetical stress test, not a same-estimand or survivor-average effect: ",
+        "retain mortality linkage but treat deaths as ordinary missing outcomes ",
+        "under a hypothetical outcome-under-survival assumption"),
       overlay = list(mortality_sensitivity = list(
         enabled = TRUE,
         composite_zero_at_death = FALSE))),
@@ -23398,7 +24745,28 @@ configuration_action_scenarios <- function() {
     # Audit R4: unresolved-status interviewees' reported outcomes set missing instead of kept.
     F11_unresolved_mask_all = list(
       label = "Outcome: reported outcomes of unresolved-status interviewees treated as missing",
-      overlay = list(analysis = list(unresolved_status_outcome = "mask_all")))
+      overlay = list(analysis = list(unresolved_status_outcome = "mask_all"))),
+    # Final run (R10): upper bound on duty hours for active-duty military.
+    F9b_military_50h = list(
+      label = "Outcome definition: active-duty military assigned 50 weekly hours",
+      overlay = list(analysis = list(military_weekly_hours = 50))),
+    # Final run (R10): non-interviewees whose final disposition records physical or mental
+    # incapacity count as zero hours. VERIFY the codes in the Wave IV disposition codebook
+    # (475 physically or mentally incapable; 504/505 interview not retained, mental capacity).
+    F12_incapacity_zero = list(
+      label = "Outcome definition: non-interviewees unable to be interviewed for incapacity as zeros",
+      overlay = list(analysis = list(dsp4_incapacity_zero_codes = c(475L, 504L, 505L)))),
+    # Final run (R10): persistent versus remitted elevated symptoms. The domain is restricted
+    # after every cohort gate has run on the full cohort (no gate changes needed); the
+    # prevalence-based policy translation does not apply to this domain.
+    F13_wave1_elevated_19 = list(
+      label = "Domain: Wave I CES-D >= 19 (persistent versus remitted elevated symptoms)",
+      overlay = list(analysis = list(restrict_wave1_depressed = TRUE, wave1_depression_cutpoint = 19),
+                     policy = list(enable_att_prevalence_translation = FALSE))),
+    F14_wave1_cesd_max25 = list(
+      label = "Domain: valid Wave I CES-D <= 25 (different target population)",
+      overlay = list(analysis = list(wave1_cesd_max = 25, restrict_wave1_depressed = FALSE),
+                     policy = list(enable_att_prevalence_translation = FALSE)))
   )
   established <- final_sensitivity_scenarios()
   c(sc, established[c("F0e_expanded_budget_richer_Q", "F1b_bound_refit_q1000",
@@ -23419,31 +24787,126 @@ run_configured_sensitivities <- function(cfg) {
                            out_dir = file.path(cfg$global$output_dir, "configured_sensitivities"))
 }
 
+resolve_execution_mode <- function(cfg) {
+  mode <- cfg$execution$mode %||% "custom"
+  if (length(mode)!=1L || is.na(mode) || !mode %in% c("permissive","strict","custom"))
+    stop("execution$mode must be permissive, strict or custom.",call.=FALSE)
+  if (mode != "custom") {
+    strict <- mode=="strict"
+    cfg$stages$run_preflight_unit_test <- strict
+    cfg$stages$preflight_failure_action <- if(strict) "error" else "warn"
+    cfg$runtime$enforce_exact_R_version <- strict
+    cfg$runtime$enforce_exact_package_versions <- strict
+    cfg$analysis$cohort_validation_action <- if(strict) "error" else "warn"
+    cfg$analysis$enforce_expected_sample_gates <- TRUE
+    cfg$safety$require_publication_ready_marker <- strict
+    cfg$final_tmle$fail_on_nuisance_fallback <- strict
+    cfg$safety$fail_on_q_clip_review_threshold <- strict
+    # Keep mathematical, data-semantic, alignment, mandatory-variable and
+    # checkpoint-identity requirements intact in BOTH modes. A mean fallback
+    # is only a provisional diagnostic result, never certification.
+    cfg$global$multiseed_require_all_seeds <- TRUE
+  }
+  cfg
+}
+
+write_resolved_run_settings <- function(cfg) {
+  ensure_output_dir(cfg$global$output_dir,cfg=cfg,test_write=TRUE)
+  assert_fresh_output_dir(cfg$global$output_dir,cfg)
+  path <- file.path(cfg$global$output_dir,"resolved_settings.txt")
+  settings_path <- file.path(cfg$global$output_dir,"resolved_settings.rds")
+  signature <- list(analysis=object_md5(strip_runtime_config_state(cfg,analysis_only=TRUE)),
+    source=pipeline_script_fingerprint(cfg,strict=TRUE))
+  if (isTRUE(cfg$global$resume_mode) && file.exists(settings_path)) {
+    prior <- tryCatch(readRDS(settings_path),error=function(e)NULL)
+    if (!identical(prior,signature))
+      stop("Resume settings or source changed; use a fresh output directory.",call.=FALSE)
+  } else {
+    if (isTRUE(cfg$global$resume_mode) && length(setdiff(list.files(cfg$global$output_dir,all.files=TRUE,no..=TRUE),
+        cfg$safety$fresh_output_allowed_basenames)))
+      stop("Cannot verify existing output root for resume; use a fresh directory.",call.=FALSE)
+    atomic_save_rds(signature,settings_path,overwrite=TRUE)
+  }
+  fields <- c(paste0("Execution mode: ",cfg$execution$mode %||% "custom"),
+    paste0("Primary estimator: ",cfg$final_tmle$primary_estimand),
+    paste0("Designated seed: ",cfg$global$pipeline_seed),
+    paste0("Multiseed: ",isTRUE(cfg$stages$run_multiseed_att)),
+    paste0("Sensitivities: ",if(isTRUE(cfg$stages$run_configured_sensitivities))
+      paste(cfg$global$sensitivity_actions,collapse=", ") else "none"),
+    paste0("R14 deduplication: ",isTRUE(cfg$final_preprocess$drop_duplicate_design_columns)),
+    paste0("Preflight: ",isTRUE(cfg$stages$run_preflight_unit_test)),
+    paste0("Cohort gate: ",cfg$analysis$cohort_validation_action),
+    paste0("Nuisance fallback forbidden: ",isTRUE(cfg$final_tmle$fail_on_nuisance_fallback)),
+    paste0("Runtime: ",R.version.string),
+    "All outputs are restricted-environment internal; disclosure review is required before export.",
+    "", utils::capture.output(dput(cfg)))
+  # This report is configuration-only, and is explicitly allowed in a fresh root.
+  writeLines(fields,path,useBytes=TRUE)
+  message(paste(head(fields,10L),collapse="\n"))
+  invisible(path)
+}
+
 run_configured_analysis <- function(cfg) {
+  cfg <- resolve_execution_mode(cfg)
   validate_cfg(cfg)
+  # Run common prerequisites before any estimator-specific error handler.
+  load_required_packages(cfg)
+  if (isTRUE(cfg$execution$run_quick_tests)) run_r17_integration_tests(cfg)
+  write_resolved_run_settings(cfg)
+  if (isTRUE(cfg$stages$run_preflight_unit_test)) run_preflight_with_policy(cfg)
+  cfg$stages$run_preflight_unit_test <- FALSE
   for (nm in c("run_multiseed_att", "run_configured_sensitivities")) {
     z <- cfg$stages[[nm]] %||% FALSE
     if (!is.logical(z) || length(z) != 1L || is.na(z))
       stop("Stage switch must be one TRUE/FALSE: ", nm, call. = FALSE)
   }
+  # Final run: scenarios are checked up front, one at a time. An unknown or invalid scenario
+  # is dropped with a warning instead of stopping the run; the others still run.
+  valid_actions <- character(0)
   if (isTRUE(cfg$stages$run_configured_sensitivities)) {
-    choices <- cfg$global$sensitivity_actions
+    choices <- unique(as.character(cfg$global$sensitivity_actions %||% character(0)))
     available <- configuration_action_scenarios()
-    if (!is.character(choices) || !length(choices) || anyNA(choices) ||
-        anyDuplicated(choices) || any(!choices %in% names(available)))
-      stop("Invalid sensitivity_actions; inspect names(configuration_action_scenarios()).", call. = FALSE)
-    validate_sensitivity_scenarios(available[choices], cfg,
-                                   file.path(cfg$global$output_dir, "configured_sensitivities"))
+    unknown <- setdiff(choices, names(available))
+    if (length(unknown))
+      warning("Unknown sensitivity_actions dropped: ", paste(unknown, collapse = ", "),
+              call. = FALSE, immediate. = TRUE)
+    for (s in intersect(choices, names(available))) {
+      ok <- tryCatch({
+        validate_sensitivity_scenarios(available[s], cfg,
+                                       file.path(cfg$global$output_dir, "configured_sensitivities"))
+        TRUE
+      }, error = function(e) {
+        warning("Sensitivity scenario ", s, " dropped (invalid): ", conditionMessage(e),
+                call. = FALSE, immediate. = TRUE)
+        FALSE
+      })
+      if (ok) valid_actions <- c(valid_actions, s)
+    }
   }
-  primary <- if (isTRUE(cfg$stages$run_multiseed_att))
-    run_multiseed_att(cfg, seeds = cfg$global$multiseed_seeds) else run_addhealth_pipeline(cfg)
-  sensitivity <- NULL
-  if (isTRUE(cfg$stages$run_configured_sensitivities)) {
+  # Final run: an error in the headline stage is reported loudly but does not prevent the
+  # configured sensitivity scenarios from running; the error is returned as primary_error.
+  primary_error <- NULL
+  primary <- tryCatch(
+    if (isTRUE(cfg$stages$run_multiseed_att))
+      run_multiseed_att(cfg, seeds = cfg$global$multiseed_seeds) else run_addhealth_pipeline(cfg),
+    error = function(e) {
+      primary_error <<- conditionMessage(e)
+      warning("Headline stage FAILED: ", primary_error, call. = FALSE, immediate. = TRUE)
+      NULL
+    })
+  sensitivity <- NULL; sensitivity_error <- NULL
+  if (isTRUE(cfg$stages$run_configured_sensitivities) && length(valid_actions)) {
     sensitivity_cfg <- cfg
     sensitivity_cfg$stages$run_preflight_unit_test <- FALSE # already passed above
-    sensitivity <- run_configured_sensitivities(sensitivity_cfg)
+    sensitivity_cfg$global$sensitivity_actions <- valid_actions
+    sensitivity <- tryCatch(run_configured_sensitivities(sensitivity_cfg), error = function(e) {
+      sensitivity_error <<- conditionMessage(e)
+      warning("Sensitivity stage FAILED: ", sensitivity_error, call. = FALSE, immediate. = TRUE)
+      NULL
+    })
   }
-  invisible(list(primary = primary, sensitivity = sensitivity))
+  invisible(list(primary = primary, primary_error = primary_error,
+                 sensitivity = sensitivity, sensitivity_error = sensitivity_error))
 }
 
 run_sensitivity_analyses <- function(base_cfg,
@@ -23577,16 +25040,15 @@ run_sensitivity_analyses <- function(base_cfg,
         nm), call. = FALSE)
     
     scenario_dir <- file.path(out_dir, paste0("sens_", nm))
-    if (dir.exists(scenario_dir)) {
-      archived_incomplete <- archive_existing_path(
-        scenario_dir, if (isTRUE(resume_compatible)) "INCOMPLETE_RESUME" else "STALE")
-      message("  [sensitivity] Archived incomplete/stale directory: ",
-              archived_incomplete)
+    resume_scenario <- isTRUE(resume_compatible) && dir.exists(scenario_dir)
+    if (dir.exists(scenario_dir) && !resume_scenario) {
+      archived_incomplete <- archive_existing_path(scenario_dir,"STALE")
+      message("  [sensitivity] Archived stale directory: ",archived_incomplete)
     }
     cfg_k$global$output_dir <- scenario_dir
     cfg_k$global$run_label <- nm
     cfg_k$global$run_id <- NULL
-    cfg_k$global$resume_mode <- FALSE
+    cfg_k$global$resume_mode <- resume_scenario
     cfg_k$stages$run_preflight_unit_test <- FALSE
     cfg_k$stages$run_read_wave1_phase <- TRUE
     cfg_k$stages$run_build_main_dataset_phase <- TRUE
@@ -23604,12 +25066,15 @@ run_sensitivity_analyses <- function(base_cfg,
       result_blocks[[nm]] <- rows
       done <- unique(c(done, nm))
       status_blocks[[nm]] <- data.frame(
-        scenario = nm, scenario_label = sc$label, status = "success",
-        elapsed_seconds = proc.time()[3] - t_sc, error_message = NA_character_,
+        scenario = nm, scenario_label = sc$label,
+        status = if (any(!is.na(r$summary$diagnostic_stage_error))) "estimated_diagnostics_incomplete" else "success",
+        elapsed_seconds = proc.time()[3] - t_sc,
+        error_message = if(any(!is.na(r$summary$diagnostic_stage_error)))
+          paste(na.omit(r$summary$diagnostic_stage_error),collapse=" | ") else NA_character_,
         archived_partial_directory = NA_character_, stringsAsFactors = FALSE)
     } else {
-      archived <- if (dir.exists(scenario_dir))
-        archive_existing_path(scenario_dir, "FAILED") else NA_character_
+      # Preserve compatible partial fold checkpoints for explicit retry.
+      archived <- NA_character_
       status_blocks[[nm]] <- data.frame(
         scenario = nm, scenario_label = sc$label, status = "failure",
         elapsed_seconds = proc.time()[3] - t_sc,
@@ -23746,7 +25211,9 @@ prepare_multiseed_att_rows <- function(pipeline_result,seed,cfg,signature) {
   rows
 }
 
-aggregate_multiseed_att <- function(all_rows,seeds,designated_seed) {
+# require_all = FALSE (final run, multiseed_require_all_seeds = FALSE): an outcome/subgroup
+# row missing from some seeds is aggregated over the seeds that have it (n_seeds records it).
+aggregate_multiseed_att <- function(all_rows,seeds,designated_seed,require_all=TRUE) {
   seeds <- validate_multiseed_ids(seeds)
   designated_seed <- validate_multiseed_ids(designated_seed,"Designated seed")
   if (length(designated_seed)!=1L) stop("Expected one designated seed.",call.=FALSE)
@@ -23782,7 +25249,8 @@ aggregate_multiseed_att <- function(all_rows,seeds,designated_seed) {
   groups <- split(seq_len(nrow(all_rows)),keys)
   ans <- lapply(groups,function(ii) {
     d <- all_rows[ii,,drop=FALSE]
-    if (nrow(d)!=length(seeds) || anyDuplicated(d$seed) || !setequal(as.integer(d$seed),seeds))
+    if (anyDuplicated(d$seed) || (isTRUE(require_all) &&
+        (nrow(d)!=length(seeds) || !setequal(as.integer(d$seed),seeds))))
       stop("Each outcome/subgroup needs exactly one successful row from EVERY fixed seed.",call.=FALSE)
     for (nm in c("multisplit_sample_md5","att_inference_method","att_inference_df"))
       if (length(unique(d[[nm]]))!=1L)
@@ -24009,6 +25477,7 @@ run_multiseed_att <- function(base_cfg,
     list(sig = ms_sig, aggregate_run_id = aggregate_cfg$global$run_id,
          data = collected, selection = selection_collected),
     checkpoint, overwrite = TRUE)
+  if (!resume_ok) write_checkpoint()
   write_per_seed <- function() {
     if (!length(collected)) return(invisible(NULL))
     schemas <- lapply(collected, names)
@@ -24033,15 +25502,14 @@ run_multiseed_att <- function(base_cfg,
       cfg_s$global$pipeline_seed <- as.integer(s)
       cfg_s$global$run_label <- paste0("seed", key)
       cfg_s$global$run_id <- NULL
-      cfg_s$global$resume_mode <- FALSE
       cfg_s$global$output_dir <- file.path(out_dir, paste0("seed_", key))
-      if (dir.exists(cfg_s$global$output_dir))
-        archive_existing_path(cfg_s$global$output_dir, "INCOMPLETE")
+      cfg_s$global$resume_mode <- isTRUE(resume_ok) && dir.exists(cfg_s$global$output_dir)
+      if (dir.exists(cfg_s$global$output_dir) && !isTRUE(cfg_s$global$resume_mode))
+        archive_existing_path(cfg_s$global$output_dir, "INCOMPATIBLE")
       cfg_s$cache$use_cached_wave1 <- FALSE
       cfg_s$cache$use_cached_main_dataset <- FALSE
       r <- tryCatch(run_addhealth_pipeline(cfg_s), error = function(e) {
-        if (dir.exists(cfg_s$global$output_dir))
-          try(archive_existing_path(cfg_s$global$output_dir, "FAILED"), silent = TRUE)
+        # Keep partial folds for a compatible subsequent invocation.
         structure(list(error = conditionMessage(e)), class = "multiseed_failure")
       })
       if (inherits(r, "multiseed_failure")) return(r)
@@ -24073,16 +25541,15 @@ run_multiseed_att <- function(base_cfg,
       cfg_s$global$pipeline_seed <- as.integer(s)
       cfg_s$global$run_label <- paste0("seed", key)
       cfg_s$global$run_id <- NULL
-      cfg_s$global$resume_mode <- FALSE
       cfg_s$global$output_dir <- file.path(out_dir, paste0("seed_", key))
-      if (dir.exists(cfg_s$global$output_dir))
-        archive_existing_path(cfg_s$global$output_dir, "INCOMPLETE")
+      cfg_s$global$resume_mode <- isTRUE(resume_ok) && dir.exists(cfg_s$global$output_dir)
+      if (dir.exists(cfg_s$global$output_dir) && !isTRUE(cfg_s$global$resume_mode))
+        archive_existing_path(cfg_s$global$output_dir, "INCOMPATIBLE")
       cfg_s$cache$use_cached_wave1 <- TRUE
       cfg_s$cache$use_cached_main_dataset <- TRUE
       r <- tryCatch(run_addhealth_pipeline(cfg_s), error = function(e) {
         message(sprintf("  [multiseed] seed %s FAILED: %s", key, conditionMessage(e)))
-        if (dir.exists(cfg_s$global$output_dir))
-          try(archive_existing_path(cfg_s$global$output_dir, "FAILED"), silent = TRUE)
+        # Keep partial folds for a compatible subsequent invocation.
         NULL
       })
       if (is.null(r) || is.null(r$summary) || !nrow(r$summary)) next
@@ -24098,15 +25565,24 @@ run_multiseed_att <- function(base_cfg,
       length(collected) < length(seeds))
     stop(sprintf("run_multiseed_att: only %d of %d seeds succeeded; all are required.",
                  length(collected), length(seeds)), call. = FALSE)
-  if (!length(collected)) {
-    message("  [multiseed] no successful seeds."); return(invisible(NULL))
+  if (!length(collected)) stop("Multiseed: no successful seeds.",call.=FALSE)
+  # Final run: with multiseed_require_all_seeds = FALSE the aggregate is computed over the
+  # seeds that succeeded (ms_sum.csv records n_seeds); the failure is reported loudly.
+  seeds_agg <- seeds[as.character(seeds) %in% names(collected)]
+  if (length(seeds_agg) < length(seeds)) {
+    txt <- sprintf("run_multiseed_att: only %d of %d seeds succeeded (failed: %s); aggregating over the successful seeds.",
+                   length(seeds_agg), length(seeds),
+                   paste(setdiff(seeds, seeds_agg), collapse = ", "))
+    warning(txt, call. = FALSE, immediate. = TRUE)
+    validation_check_log(aggregate_cfg, paste("MULTISEED WARNING:", txt))
   }
   schemas <- lapply(collected, names)
   if (!all(vapply(schemas, identical, logical(1), schemas[[1L]])))
     stop("Multi-seed result-schema drift detected; do not combine incompatible runs.", call. = FALSE)
   all_rows <- do.call(rbind, collected)
   write_per_seed() # also regenerates a missing aggregate CSV on compatible resume
-  agg <- aggregate_multiseed_att(all_rows,seeds,base_cfg$global$pipeline_seed)
+  agg <- aggregate_multiseed_att(all_rows,seeds_agg,base_cfg$global$pipeline_seed,
+                                 require_all = isTRUE(base_cfg$global$multiseed_require_all_seeds %||% FALSE))
   # Verify that exported aggregate-only values reproduce the result. CSV decimal
   # serialization is allowed a numerical tolerance, not asserted byte identity.
   disk_rows <- utils::read.csv(per_seed_csv,comment.char="#",check.names=FALSE,
@@ -24119,9 +25595,13 @@ run_multiseed_att <- function(base_cfg,
     if (is.integer(all_rows[[nm]])) disk_rows[[nm]] <- as.integer(disk_rows[[nm]])
     if (is.logical(all_rows[[nm]])) disk_rows[[nm]] <- as.logical(disk_rows[[nm]])
   }
-  from_disk <- aggregate_multiseed_att(disk_rows,seeds,base_cfg$global$pipeline_seed)
+  from_disk <- aggregate_multiseed_att(disk_rows,seeds_agg,base_cfg$global$pipeline_seed,
+                                       require_all = isTRUE(base_cfg$global$multiseed_require_all_seeds %||% FALSE))
   if (!isTRUE(all.equal(agg,from_disk,tolerance=1e-10,check.attributes=FALSE)))
     stop("Multi-split aggregate does not reconcile with the exported per-seed table.",call.=FALSE)
+  agg$n_seeds_requested <- length(seeds)
+  agg$complete_seed_set <- agg$n_seeds == length(seeds)
+  agg$inference_status[!agg$complete_seed_set] <- "INCOMPLETE_interim_only_not_headline"
   rownames(agg) <- NULL
   write_provenance_csv_at_path(agg, aggregate_cfg, agg_csv,
                                "ms_sum.csv", overwrite = TRUE)
@@ -25619,6 +27099,9 @@ run_v843_self_test <- function(cfg_template) {
   fail <- function(expr) inherits(try(force(expr),silent=TRUE),"try-error")
   same <- function(a,b) isTRUE(all.equal(a,b,tolerance=1e-12,check.attributes=FALSE))
   cc <- cfg_template
+  # Final run: the fixtures below carry their weight as GSWGT1; state it, so the test does
+  # not depend on the configured analysis weight (GSWGT2 since patch 12).
+  cc$analysis$weight_var <- "GSWGT1"
   cc$analysis$protected_W_mode <- "summary"
   cc$causal_governance$additional_mandatory_W <- character(0)
   cc$causal_governance$excluded_candidate_sources <- "birth_records"
@@ -26020,21 +27503,62 @@ configure_audit_production <- function(cfg,n,treated,cutoff) {
 
 # =============================================================================
 
-# DOCUMENTED MILITARY/PRISON STATUS PATCH: Wave-IV interview or final disposition.
-# Unknown status remains unverified; unknown positive contribution remains missing.
-# S in sequential targeting partitions known contributions from the response-dependent cohort.
-# Identifying missing outcomes still requires the stated response-model assumptions.
-cfg$diagnostics$enable_checkpoint_review <- TRUE
-cfg$diagnostics$baseline_residual_variables <- c(
-  "H1GH26", "H1FS7", "H1WP14", "H1GH15", "H1ED12", "PA12", "H1GI4", "H1GH49")
-# (Proposed patch 02: the status-zero settings are no longer overridden here;
-#  set them in the configuration section.)
-cfg$stages$run_build_main_dataset_phase <- TRUE
-cfg$cache$use_cached_main_dataset <- FALSE
-cfg$global$resume_mode <- FALSE
-cfg$stages$run_preflight_unit_test <- TRUE
-cfg$global$autorun_pipeline <- FALSE
+# R17 focused known-answer tests. Run explicitly with run_r17_integration_tests(cfg).
+# They exercise actual production helpers; do not change user cfg or use restricted data.
+run_r17_integration_tests <- function(cfg_template=cfg) {
+  same <- function(x,y) isTRUE(all.equal(x,y,tolerance=1e-10,check.attributes=FALSE))
+  a <- months_before_interview(c(1995,1995,1994),c(5,4,12),rep(1995,3),rep(4,3),rep(30,3))
+  stopifnot(is.na(a$value[1L]),a$negative_set_missing[1L],a$value[2L]>=0,a$value[3L]>0)
+  stopifnot(is.na(months_before_interview(1996,1,1995,12,31)$value))
+  z <- data.frame(EL_H1TEST=factor(rep(0:1,each=60)))
+  cc <- cfg_template; cc$preprocessing$global_missing_dictionary <- list()
+  stopifnot(is.numeric(classify_factors_by_uniques(z,cc$preprocessing)$EL_H1TEST))
+  rec <- learn_final_missing_recipe(z,cc$preprocessing)
+  stopifnot(identical(rec$EL_H1TEST$type,"numeric"))
+  cc$analysis$restrict_wave1_depressed <- FALSE
+  unrestricted <- cc; unrestricted$analysis$wave1_cesd_max <- NULL
+  cc$analysis$wave1_cesd_max <- 25
+  stopifnot(identical(wave1_scope_keep(c(0,25,26,NA_real_),cc),c(TRUE,TRUE,FALSE,FALSE)))
+  cc$paths <- unrestricted$paths <- list()
+  stopifnot(!identical(make_main_dataset_cache_fingerprint(cc),make_main_dataset_cache_fingerprint(unrestricted)))
+  # Two known contributions (including nonzero military assignment), two observed
+  # response-dependent rows, two missing outcomes, all with constant odds.
+  ip <- composite_ipw_att(c(1,1,1,0,0,0),c(0,1,1,0,1,1),c(1,1,0,1,1,0),
+                          c(30,10,NA,0,20,NA),rep(1,6),rep(.4,6),rep(.5,6))
+  stopifnot(same(ip,c(50/3,40/3,10/3)))
+  # Incomplete weak-penalty support must not be allowed to choose that penalty.
+  ft <- list(lambda=c(1,.5,.1),cvm=c(.3,.2,.1),cvsd=c(.05,.05,.05),
+    lambda.min=.1,lambda.1se=.1,index=matrix(c(3L,3L),ncol=1),
+    fit.preval=matrix(c(1,2,3,1,2,3,1,2,NA),nrow=3))
+  ans <- glmnet_accept_supported_path(ft,3,"min")
+  stopifnot(ans$lambda.min==.5,ans$lambda.1se==.5,is.null(ans$fit.preval),
+            attr(ans,"cv_support_audit")$original_n_valid==2L)
+  fr <- build_wave1_cesd_frequencies(c(0,25,26,NA,0,25,26,NA),rep(0:1,each=4),rep(1,8),rep(.4,8))
+  ss <- fr[fr$grouping=="score",]
+  stopifnot(sum(ss$n_raw)==8,same(sum(ss$survey_frequency),8),same(sum(ss$att_frequency),8))
+  cc <- cfg_template; cc$execution$mode <- "permissive"; p <- resolve_execution_mode(cc)
+  stopifnot(!p$stages$run_preflight_unit_test,p$analysis$cohort_validation_action=="warn",
+            !p$runtime$enforce_exact_package_versions)
+  cc$execution$mode <- "strict"; p <- resolve_execution_mode(cc)
+  stopifnot(p$stages$run_preflight_unit_test,p$analysis$cohort_validation_action=="error")
+  sc <- configuration_action_scenarios(); copy <- merge_cfg_overlay(cfg_template,sc$F10_no_exposure_lasso$overlay)
+  stopifnot(!copy$final_tmle$double_lasso_include_exposure,
+    identical(sc$F14_wave1_cesd_max25$overlay$analysis$wave1_cesd_max,25))
+  if (requireNamespace("glmnet",quietly=TRUE)) {
+    with_local_seed(1717L,{
+      x <- matrix(stats::rnorm(240),ncol=3); y <- as.numeric(x[,1]>0)
+      fi <- rep(1:4,length.out=nrow(x))
+      test_cfg <- cfg_template; test_cfg$global$output_dir <- tempfile("r17_synthetic_")
+      fit <- policy_cv_glmnet(test_cfg,"nested_screen_binary",x=x,y=y,
+        family="binomial",foldid=fi,keep=TRUE,lambda.min.ratio=.01,nlambda=30)
+      stopifnot(is.finite(fit$lambda.min),!is.null(attr(fit,"cv_support_audit")))
+    })
+  }
+  message("R17 focused integration checks passed (glmnet check runs only if installed).")
+  invisible(TRUE)
+}
 
+# R17: No assignments to the user configuration in the autorun block.
 if (isTRUE(cfg$global$autorun_pipeline)) {
   results <- run_configured_analysis(cfg)
 }

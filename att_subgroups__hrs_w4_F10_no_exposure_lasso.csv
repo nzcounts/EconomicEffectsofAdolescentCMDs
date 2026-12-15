@@ -1,0 +1,25 @@
+# File:          att_subgroups__hrs_w4_F10_no_exposure_lasso.csv
+# Generated:     2026-12-12 20:57:56 EST
+# Base name:     att_subgroups.csv
+# Outcome:       family=HoursWorked, wave=4, member=NA
+# Run ID:        2026-12-10_181202__pid6380
+# Pipeline seed: 1
+# Pipeline ver.: v8.45_final_R17
+# Script MD5:    df3e66115bb9143d174998710427e471
+# Analysis spec: 23d8c378f11323b5406aa72b346a5699
+# Run config:    27de3245f76da48dc8ea0b5225f49f8f
+# Run label:     F10_no_exposure_lasso
+# Outcome def:   mortality-inclusive outcome; NDIDD19Y/NDIDD19M month-timed before IYEAR4/IMONTH4 for interviewed respondents; no-interview deaths on or before the latest complete interview month in the wave file are classified before the fieldwork endpoint assigned observed zero when classified pre-outcome; unconditional current weekly hours in questionnaire-qualifying jobs (>=10 h/week), capped at 120; Contribution to US labor supply with active-duty military, including those recorded overseas without an interview at 39.43 assigned weekly hours; documented zeros: nonresident/institutionalized/incarcerated/deceased; unresolved status: interviewed respondents keep their reported outcome, non-interviewed contributions missing; fixed cohort, not BLS LFPR
+# R version:     4.4.1
+# Package vers.: haven=2.5.4;dplyr=1.2.1;purrr=1.2.2;SuperLearner=2.0.29;glmnet=4.1.8;survey=4.4.2;ranger=0.16.0;xgboost=1.7.8.1;Matrix=1.7.4;earth=5.3.3;mgcv=1.9.1;nnet=7.3.19;e1071=1.7.14
+"subgroup_variable","raw_variable","subgroup","n","n_treated","weighted_share_treated","att_estimate","att_se","att_ci_lower","att_ci_upper","att_p","inference_df","effective_clusters","mu1","mu0","att_onestep","control_odds_max","control_survey_odds_ess","n_folds_with_variable","note"
+"all",,"all",13499,2161,0.149267283806895,-2.85049982710991,0.844979749741462,-4.5224366266266,-1.17856302759322,0.000982524944181189,128,29.3660306586388,28.6610923738213,31.5115922009312,-2.85985491193623,9.23291775392043,1382.02979351733,,"whole analytic sample; equals the headline ATT"
+"wave1_cesd","MHSum_W1",">= 19",2131,1047,0.491468803907322,-3.18922338426225,1.47716505617305,-6.11204682131091,-0.266399947213594,0.0327139852039984,128,16.3516510612431,27.4749746856384,30.6641980699006,-3.18502789457361,9.23291775392043,330.0520873545,5,"69 respondents with no value are in no subgroup"
+"wave1_cesd","MHSum_W1","< 19",11299,1103,0.0896302796904047,-3.01464294047765,0.908756743798126,-4.81277341902454,-1.21651246193076,0.00118332388946166,128,31.6254905133311,29.4792956113748,32.4939385518524,-2.99953948996566,1.84560752381866,2363.83358373643,5,"69 respondents with no value are in no subgroup"
+"wave1_cesd","MHSum_W1","difference: (< 19) minus (>= 19)",,,,0.174580443784599,1.75037756960496,-3.28884062940271,3.6380015169719,0.920707790095853,128,16.191357245968,,,,,,5,"difference of subgroup ATTs; interval and p-value test equal effects"
+"wave1_cesd_below30","MHSum_W1",">= 30",350,241,0.692260977426016,-6.03393953399545,3.35519607708712,-12.6727682072179,0.604889139227046,0.0744724992841726,128,8.75123545333152,25.1890000149647,31.2229395489601,-5.86819341989901,9.23291775392043,38.4004916858425,5,"69 respondents with no value are in no subgroup"
+"wave1_cesd_below30","MHSum_W1","< 30",13080,1909,0.135135886437995,-2.70256512355365,0.851778854533072,-4.38795511352649,-1.01717513358081,0.00189026595850909,128,23.0931051244781,28.9339529587008,31.6365180822545,-2.71930059852598,3.50294075762505,1994.63739376763,5,"69 respondents with no value are in no subgroup"
+"wave1_cesd_below30","MHSum_W1","difference: (< 30) minus (>= 30)",,,,3.3313744104418,3.46039333727648,-3.51560501500019,10.1783538358838,0.337505501234312,128,10.0570843105189,,,,,,5,"difference of subgroup ATTs; interval and p-value test equal effects"
+"sex","BIO_SEX","1",6575,769,0.109867655774274,-3.05416039983715,1.21129126247666,-5.45090711156297,-0.657413688111336,0.0129160740764117,128,28.7957289903172,32.9630723564188,36.017232756256,-3.02282776401472,3.03484086162992,1055.34430314735,5,
+"sex","BIO_SEX","2",6924,1392,0.189032080307029,-2.73917828084952,1.11339957770888,-4.94222956948382,-0.536126992215213,0.0152198160015598,128,16.8324097796274,26.1382442481849,28.8774225290344,-2.76425527282751,9.23291775392043,655.520201214726,5,
+"sex","BIO_SEX","difference: (2) minus (1)",,,,0.314982118987636,1.6116472148141,-2.87393724518734,3.50390148316261,0.8453575437054,128,23.644089362616,,,,,,5,"difference of subgroup ATTs; interval and p-value test equal effects"

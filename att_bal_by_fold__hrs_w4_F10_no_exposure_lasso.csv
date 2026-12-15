@@ -1,0 +1,20 @@
+# File:          att_bal_by_fold__hrs_w4_F10_no_exposure_lasso.csv
+# Generated:     2026-12-12 22:25:37 EST
+# Base name:     att_balance_by_fold.csv
+# Outcome:       family=HoursWorked, wave=4, member=NA
+# Run ID:        2026-12-10_181202__pid6380
+# Pipeline seed: 1
+# Pipeline ver.: v8.45_final_R17
+# Script MD5:    df3e66115bb9143d174998710427e471
+# Analysis spec: 23d8c378f11323b5406aa72b346a5699
+# Run config:    27de3245f76da48dc8ea0b5225f49f8f
+# Run label:     F10_no_exposure_lasso
+# Outcome def:   mortality-inclusive outcome; NDIDD19Y/NDIDD19M month-timed before IYEAR4/IMONTH4 for interviewed respondents; no-interview deaths on or before the latest complete interview month in the wave file are classified before the fieldwork endpoint assigned observed zero when classified pre-outcome; unconditional current weekly hours in questionnaire-qualifying jobs (>=10 h/week), capped at 120; Contribution to US labor supply with active-duty military, including those recorded overseas without an interview at 39.43 assigned weekly hours; documented zeros: nonresident/institutionalized/incarcerated/deceased; unresolved status: interviewed respondents keep their reported outcome, non-interviewed contributions missing; fixed cohort, not BLS LFPR
+# R version:     4.4.1
+# Package vers.: haven=2.5.4;dplyr=1.2.1;purrr=1.2.2;SuperLearner=2.0.29;glmnet=4.1.8;survey=4.4.2;ranger=0.16.0;xgboost=1.7.8.1;Matrix=1.7.4;earth=5.3.3;mgcv=1.9.1;nnet=7.3.19;e1071=1.7.14
+"outer_fold","n","n_treated","n_variables_adjusted","n_variables_balanced","control_att_weight_ess","control_odds_max","max_abs_smd_post","variable_max_abs_smd_post","n_abs_smd_post_above_threshold","n_expected_above_threshold_by_chance","expected_count_interpretation","threshold"
+1,2709,415,331,331,208.842923099787,9.23291775392043,2.60614335846235,"PC44A",210,213.48386372774,"rough_heuristic_not_a_statistical_test",0.1
+2,2692,414,255,255,435.383393570509,5.10842945177243,1.87917584853331,"H1HR10B",130,133.29648998177,"rough_heuristic_not_a_statistical_test",0.1
+3,2712,453,268,267,398.56152802861,3.50294075762505,0.987081180116487,"PA25",181,142.762277235968,"rough_heuristic_not_a_statistical_test",0.1
+4,2727,377,416,415,306.219929064636,4.40417672482354,0.952723032901689,"H1TO32",300,239.474332717544,"rough_heuristic_not_a_statistical_test",0.1
+5,2659,502,395,393,327.06181994847,7.48072528722124,2.86661504662715,"H1MO14",248,238.768239863991,"rough_heuristic_not_a_statistical_test",0.1
