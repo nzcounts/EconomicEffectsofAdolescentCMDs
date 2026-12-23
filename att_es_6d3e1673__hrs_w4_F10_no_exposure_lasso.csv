@@ -1,0 +1,19 @@
+# File:          att_es_6d3e1673__hrs_w4_F10_no_exposure_lasso.csv
+# Generated:     2026-12-22 02:19:12 +07
+# Base name:     att_estimator_comparators.csv
+# Outcome:       family=HoursWorked, wave=4, member=NA
+# Run ID:        2026-12-20_170945__pid10400
+# Pipeline seed: 1
+# Pipeline ver.: v8.46_R18
+# Script MD5:    6a984edf981ecff8d2a493275767abbe
+# Analysis spec: b505eda77bee92fddd2d58ca8e92b5ab
+# Run config:    7b836ed114c5eb7b335c3393e29feb72
+# Run label:     F10_no_exposure_lasso
+# Outcome def:   mortality-inclusive outcome; NDIDD19Y/NDIDD19M month-timed before IYEAR4/IMONTH4 for interviewed respondents; no-interview deaths on or before the latest complete interview month in the wave file are classified before the fieldwork endpoint assigned observed zero when classified pre-outcome; unconditional current weekly hours in questionnaire-qualifying jobs (>=10 h/week), capped at 120; Contribution to US labor supply with active-duty military, including those recorded overseas without an interview at 39.43 assigned weekly hours; documented zeros: nonresident/institutionalized/incarcerated/deceased; unresolved status: interviewed respondents keep their reported outcome, non-interviewed contributions missing; fixed cohort, not BLS LFPR
+# R version:     4.4.1
+# Package vers.: haven=2.5.4;dplyr=1.2.1;purrr=1.2.2;SuperLearner=2.0.29;glmnet=4.1.8;survey=4.4.2;ranger=0.16.0;xgboost=1.7.8.1;Matrix=1.7.4;earth=5.3.3;mgcv=1.9.1;nnet=7.3.19;e1071=1.7.14
+"estimator","estimate","se","ci_lower","ci_upper","difference_from_tmle","inference"
+"regression_only_initial_composite",-2.45095548201715,,,,0.332775278243635,"point_estimate_only"
+"IPW_only_Hajek",-3.47852293684177,,,,-0.694792176580989,"point_estimate_only"
+"one_step_AIPW",-2.79178750414472,0.843532260230555,-4.46086019836073,-1.12271480992871,-0.00805674388393385,"survey_EIF"
+"CV_TMLE",-2.78373076026078,0.846408077170305,-4.45849374962495,-1.10896777089662,0,"survey_EIF"

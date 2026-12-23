@@ -1,0 +1,35 @@
+# File:          q_pred_51d03dfd__hrs_w4_p1.csv
+# Generated:     2026-12-20 11:06:08 +07
+# Base name:     q_prediction_clipping.csv
+# Outcome:       family=HoursWorked, wave=4, member=NA
+# Run ID:        2026-12-19_110054__pid10400
+# Pipeline seed: 1
+# Pipeline ver.: v8.46_R18
+# Script MD5:    6a984edf981ecff8d2a493275767abbe
+# Analysis spec: 05257d2727c0955dc5b3f8db02d4141c
+# Run config:    0405c292975767d762a630148946ca2e
+# Run label:     p1
+# Outcome def:   mortality-inclusive outcome; NDIDD19Y/NDIDD19M month-timed before IYEAR4/IMONTH4 for interviewed respondents; no-interview deaths on or before the latest complete interview month in the wave file are classified before the fieldwork endpoint assigned observed zero when classified pre-outcome; unconditional current weekly hours in questionnaire-qualifying jobs (>=10 h/week), capped at 120; Contribution to US labor supply with active-duty military, including those recorded overseas without an interview at 39.43 assigned weekly hours; documented zeros: nonresident/institutionalized/incarcerated/deceased; unresolved status: interviewed respondents keep their reported outcome, non-interviewed contributions missing; fixed cohort, not BLS LFPR
+# R version:     4.4.1
+# Package vers.: haven=2.5.4;dplyr=1.2.1;purrr=1.2.2;SuperLearner=2.0.29;glmnet=4.1.8;survey=4.4.2;ranger=0.16.0;xgboost=1.7.8.1;Matrix=1.7.4;earth=5.3.3;mgcv=1.9.1;nnet=7.3.19;e1071=1.7.14
+"fold","prediction_set","n_predictions","raw_min","raw_max","n_below","n_above","n_clipped","fraction_clipped","mean_absolute_clipping_displacement","max_absolute_clipping_displacement","lower_bound","upper_bound"
+1,"Q1W",2709,0.142922454111865,0.388782065656459,0,0,0,0,0,0,0.005,0.995
+1,"Q0W",2709,0.154457045695679,0.409809447236283,0,0,0,0,0,0,0.005,0.995
+1,"QAW",2709,0.142922454111865,0.409809447236283,0,0,0,0,0,0,0.005,0.995
+1,"pooled",8127,0.142922454111865,0.409809447236283,0,0,0,0,0,0,0.005,0.995
+2,"Q1W",2692,0.109100683399624,0.366950295447255,0,0,0,0,0,0,0.005,0.995
+2,"Q0W",2692,0.0979535658169952,0.402995317085979,0,0,0,0,0,0,0.005,0.995
+2,"QAW",2692,0.110881832399147,0.392778755818052,0,0,0,0,0,0,0.005,0.995
+2,"pooled",8076,0.0979535658169952,0.402995317085979,0,0,0,0,0,0,0.005,0.995
+3,"Q1W",2712,0.149850458798485,0.373358335056835,0,0,0,0,0,0,0.005,0.995
+3,"Q0W",2712,0.155469988868976,0.385197933504423,0,0,0,0,0,0,0.005,0.995
+3,"QAW",2712,0.155469988868976,0.385197933504423,0,0,0,0,0,0,0.005,0.995
+3,"pooled",8136,0.149850458798485,0.385197933504423,0,0,0,0,0,0,0.005,0.995
+4,"Q1W",2727,0.124203839352064,0.393475313380034,0,0,0,0,0,0,0.005,0.995
+4,"Q0W",2727,0.129991228018486,0.409677010378654,0,0,0,0,0,0,0.005,0.995
+4,"QAW",2727,0.124203839352064,0.405579917053939,0,0,0,0,0,0,0.005,0.995
+4,"pooled",8181,0.124203839352064,0.409677010378654,0,0,0,0,0,0,0.005,0.995
+5,"Q1W",2659,0.136214219113371,0.369546429064347,0,0,0,0,0,0,0.005,0.995
+5,"Q0W",2659,0.165331538302939,0.378805863816378,0,0,0,0,0,0,0.005,0.995
+5,"QAW",2659,0.140588004043042,0.378805863816378,0,0,0,0,0,0,0.005,0.995
+5,"pooled",7977,0.136214219113371,0.378805863816378,0,0,0,0,0,0,0.005,0.995

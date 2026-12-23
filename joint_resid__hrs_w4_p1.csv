@@ -1,0 +1,40 @@
+# File:          joint_resid__hrs_w4_p1.csv
+# Generated:     2026-12-20 11:08:33 +07
+# Base name:     joint_resid.csv
+# Outcome:       family=HoursWorked, wave=4, member=NA
+# Run ID:        2026-12-19_110054__pid10400
+# Pipeline seed: 1
+# Pipeline ver.: v8.46_R18
+# Script MD5:    6a984edf981ecff8d2a493275767abbe
+# Analysis spec: 05257d2727c0955dc5b3f8db02d4141c
+# Run config:    0405c292975767d762a630148946ca2e
+# Run label:     p1
+# Outcome def:   mortality-inclusive outcome; NDIDD19Y/NDIDD19M month-timed before IYEAR4/IMONTH4 for interviewed respondents; no-interview deaths on or before the latest complete interview month in the wave file are classified before the fieldwork endpoint assigned observed zero when classified pre-outcome; unconditional current weekly hours in questionnaire-qualifying jobs (>=10 h/week), capped at 120; Contribution to US labor supply with active-duty military, including those recorded overseas without an interview at 39.43 assigned weekly hours; documented zeros: nonresident/institutionalized/incarcerated/deceased; unresolved status: interviewed respondents keep their reported outcome, non-interviewed contributions missing; fixed cohort, not BLS LFPR
+# R version:     4.4.1
+# Package vers.: haven=2.5.4;dplyr=1.2.1;purrr=1.2.2;SuperLearner=2.0.29;glmnet=4.1.8;survey=4.4.2;ranger=0.16.0;xgboost=1.7.8.1;Matrix=1.7.4;earth=5.3.3;mgcv=1.9.1;nnet=7.3.19;e1071=1.7.14
+"term","estimate","se","statistic","p_value","joint_p","n_controls","psu_controls","interpretation"
+"(Intercept)",-1.46884797579335,1.29076667036199,-1.13796552817824,0.257749667600915,0.000194128155782251,9051,132,"fixed_fit_descriptive_residual_association_not_ATT_bias"
+"PA1210",10.9724951825522,11.1607087376453,0.983136057080482,0.327822118218659,0.000194128155782251,9051,132,"fixed_fit_descriptive_residual_association_not_ATT_bias"
+"PA122",-0.168805997696379,1.72911644395594,-0.0976255811379473,0.922417511430787,0.000194128155782251,9051,132,"fixed_fit_descriptive_residual_association_not_ATT_bias"
+"PA123",6.69181093355485,2.87830808608832,2.32491127892052,0.0220191849723208,0.000194128155782251,9051,132,"fixed_fit_descriptive_residual_association_not_ATT_bias"
+"PA124",2.4121931427029,1.45209870502731,1.66117711857442,0.099689702196572,0.000194128155782251,9051,132,"fixed_fit_descriptive_residual_association_not_ATT_bias"
+"PA125",-0.616433708748885,1.82683331294937,-0.337432925258884,0.736470653163437,0.000194128155782251,9051,132,"fixed_fit_descriptive_residual_association_not_ATT_bias"
+"PA126",3.22179534739519,1.45301833356291,2.21731224787447,0.0287779081635892,0.000194128155782251,9051,132,"fixed_fit_descriptive_residual_association_not_ATT_bias"
+"PA127",2.18139628365363,1.46194872882564,1.49211544881325,0.138696176292958,0.000194128155782251,9051,132,"fixed_fit_descriptive_residual_association_not_ATT_bias"
+"PA128",0.861847693660489,1.48389056120488,0.580802733161595,0.56262990629446,0.000194128155782251,9051,132,"fixed_fit_descriptive_residual_association_not_ATT_bias"
+"PA129",3.60855423860502,1.6700942430759,2.16068898720287,0.0330149875484888,0.000194128155782251,9051,132,"fixed_fit_descriptive_residual_association_not_ATT_bias"
+"PA12Missing",2.56347682326744,1.47545704589162,1.73741203134675,0.0852748393055524,0.000194128155782251,9051,132,"fixed_fit_descriptive_residual_association_not_ATT_bias"
+"H1ED122",-0.514953234601447,0.748146395820758,-0.688305440590293,0.492792929811273,0.000194128155782251,9051,132,"fixed_fit_descriptive_residual_association_not_ATT_bias"
+"H1ED123",-0.38046283971457,0.794423592581548,-0.478916843944958,0.633003194003403,0.000194128155782251,9051,132,"fixed_fit_descriptive_residual_association_not_ATT_bias"
+"H1ED124",-1.72446970488749,1.02422994841273,-1.68367436195352,0.0952440040019875,0.000194128155782251,9051,132,"fixed_fit_descriptive_residual_association_not_ATT_bias"
+"H1ED125",-6.09442131622717,1.9579102848583,-3.11271735143281,0.00239413419352803,0.000194128155782251,9051,132,"fixed_fit_descriptive_residual_association_not_ATT_bias"
+"H1ED126",0.0115717059588237,3.67082961372293,0.00315234079935618,0.997490838950913,0.000194128155782251,9051,132,"fixed_fit_descriptive_residual_association_not_ATT_bias"
+"H1ED12Missing",-6.49108039149727,4.1221637411703,-1.57467796018564,0.118368056663318,0.000194128155782251,9051,132,"fixed_fit_descriptive_residual_association_not_ATT_bias"
+"H1ED12Skip",-1.92119219786275,2.71830405606304,-0.706761332889756,0.481295327535062,0.000194128155782251,9051,132,"fixed_fit_descriptive_residual_association_not_ATT_bias"
+"H1GI41",2.34684044010131,1.00008555972747,2.34663966225134,0.0208384195801589,0.000194128155782251,9051,132,"fixed_fit_descriptive_residual_association_not_ATT_bias"
+"H1GI4Missing",-1.28970044130856,5.70395397223468,-0.226106389986048,0.821562450855792,0.000194128155782251,9051,132,"fixed_fit_descriptive_residual_association_not_ATT_bias"
+"H1GH491",1.19586152458742,0.638403106899045,1.87320755751981,0.0638476998322819,0.000194128155782251,9051,132,"fixed_fit_descriptive_residual_association_not_ATT_bias"
+"H1GH492",0.168291660188329,2.70161144058264,0.0622930661531531,0.950449012911084,0.000194128155782251,9051,132,"fixed_fit_descriptive_residual_association_not_ATT_bias"
+"H1GH493",-4.50441535122476,5.50570431690675,-0.818136080681401,0.415150056199139,0.000194128155782251,9051,132,"fixed_fit_descriptive_residual_association_not_ATT_bias"
+"H1GH494",0.294464904738831,8.66185297424548,0.0339956018203462,0.972945819428515,0.000194128155782251,9051,132,"fixed_fit_descriptive_residual_association_not_ATT_bias"
+"H1GH49Missing",18.3509491755337,7.71481960062706,2.37866212374456,0.0192002975320178,0.000194128155782251,9051,132,"fixed_fit_descriptive_residual_association_not_ATT_bias"

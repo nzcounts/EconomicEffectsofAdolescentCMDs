@@ -1,0 +1,3 @@
+"model","att_regression_only_estimate","att_ipw_only_estimate","att_onestep_estimate","counterfactual_mean_in_bounds"
+"P1",-2.3606163,-3.2151353,-2.845041,TRUE
+"F10",-2.45095548,-3.47852294,-2.7917875,TRUE

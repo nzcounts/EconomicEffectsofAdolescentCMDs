@@ -1,0 +1,24 @@
+# File:          att_ad_2c3e7de6__hrs_w4_F10_no_exposure_lasso.csv
+# Generated:     2026-12-21 23:23:42 +07
+# Base name:     att_additive_bias_sensitivity.csv
+# Outcome:       family=HoursWorked, wave=4, member=NA
+# Run ID:        2026-12-20_170945__pid10400
+# Pipeline seed: 1
+# Pipeline ver.: v8.46_R18
+# Script MD5:    6a984edf981ecff8d2a493275767abbe
+# Analysis spec: b505eda77bee92fddd2d58ca8e92b5ab
+# Run config:    7b836ed114c5eb7b335c3393e29feb72
+# Run label:     F10_no_exposure_lasso
+# Outcome def:   mortality-inclusive outcome; NDIDD19Y/NDIDD19M month-timed before IYEAR4/IMONTH4 for interviewed respondents; no-interview deaths on or before the latest complete interview month in the wave file are classified before the fieldwork endpoint assigned observed zero when classified pre-outcome; unconditional current weekly hours in questionnaire-qualifying jobs (>=10 h/week), capped at 120; Contribution to US labor supply with active-duty military, including those recorded overseas without an interview at 39.43 assigned weekly hours; documented zeros: nonresident/institutionalized/incarcerated/deceased; unresolved status: interviewed respondents keep their reported outcome, non-interviewed contributions missing; fixed cohort, not BLS LFPR
+# R version:     4.4.1
+# Package vers.: haven=2.5.4;dplyr=1.2.1;purrr=1.2.2;SuperLearner=2.0.29;glmnet=4.1.8;survey=4.4.2;ranger=0.16.0;xgboost=1.7.8.1;Matrix=1.7.4;earth=5.3.3;mgcv=1.9.1;nnet=7.3.19;e1071=1.7.14
+"assumed_estimator_bias","assumed_bias_over_outcome_sd","adjusted_att","conditional_ci_lower","conditional_ci_upper","bias_to_null_point","bias_to_ci_touch_null","primary_att","primary_se","inference_df","outcome_sd_used","bias_treated_as_fixed","interpretation"
+-4.08205536828,-0.2,1.29832460801921,-0.376438381344952,2.97308759738338,-2.78373076026078,-1.10896777089662,-2.78373076026078,0.846408077170305,128,20.4102768414,TRUE,"Descriptive fixed-bias scenarios; not partial-R2 or measured-confounder calibration."
+-2.78373076026078,-0.136388682127736,0,-1.67476298936416,1.67476298936416,-2.78373076026078,-1.10896777089662,-2.78373076026078,0.846408077170305,128,20.4102768414,TRUE,"Descriptive fixed-bias scenarios; not partial-R2 or measured-confounder calibration."
+-2.04102768414,-0.1,-0.742703076120786,-2.41746606548495,0.932059913243379,-2.78373076026078,-1.10896777089662,-2.78373076026078,0.846408077170305,128,20.4102768414,TRUE,"Descriptive fixed-bias scenarios; not partial-R2 or measured-confounder calibration."
+-1.10896777089662,-0.054333793682171,-1.67476298936416,-3.34952597872833,0,-2.78373076026078,-1.10896777089662,-2.78373076026078,0.846408077170305,128,20.4102768414,TRUE,"Descriptive fixed-bias scenarios; not partial-R2 or measured-confounder calibration."
+-1.02051384207,-0.05,-1.76321691819079,-3.43797990755495,-0.0884539288266202,-2.78373076026078,-1.10896777089662,-2.78373076026078,0.846408077170305,128,20.4102768414,TRUE,"Descriptive fixed-bias scenarios; not partial-R2 or measured-confounder calibration."
+0,0,-2.78373076026078,-4.45849374962495,-1.10896777089662,-2.78373076026078,-1.10896777089662,-2.78373076026078,0.846408077170305,128,20.4102768414,TRUE,"Descriptive fixed-bias scenarios; not partial-R2 or measured-confounder calibration."
+1.02051384207,0.05,-3.80424460233078,-5.47900759169495,-2.12948161296662,-2.78373076026078,-1.10896777089662,-2.78373076026078,0.846408077170305,128,20.4102768414,TRUE,"Descriptive fixed-bias scenarios; not partial-R2 or measured-confounder calibration."
+2.04102768414,0.1,-4.82475844440078,-6.49952143376495,-3.14999545503662,-2.78373076026078,-1.10896777089662,-2.78373076026078,0.846408077170305,128,20.4102768414,TRUE,"Descriptive fixed-bias scenarios; not partial-R2 or measured-confounder calibration."
+4.08205536828,0.2,-6.86578612854078,-8.54054911790495,-5.19102313917662,-2.78373076026078,-1.10896777089662,-2.78373076026078,0.846408077170305,128,20.4102768414,TRUE,"Descriptive fixed-bias scenarios; not partial-R2 or measured-confounder calibration."

@@ -1,0 +1,42 @@
+# File:          cal_prog_all__hrs_w4_p1.csv
+# Generated:     2026-12-20 11:08:32 +07
+# Base name:     cal_prog_all.csv
+# Outcome:       family=HoursWorked, wave=4, member=NA
+# Run ID:        2026-12-19_110054__pid10400
+# Pipeline seed: 1
+# Pipeline ver.: v8.46_R18
+# Script MD5:    6a984edf981ecff8d2a493275767abbe
+# Analysis spec: 05257d2727c0955dc5b3f8db02d4141c
+# Run config:    0405c292975767d762a630148946ca2e
+# Run label:     p1
+# Outcome def:   mortality-inclusive outcome; NDIDD19Y/NDIDD19M month-timed before IYEAR4/IMONTH4 for interviewed respondents; no-interview deaths on or before the latest complete interview month in the wave file are classified before the fieldwork endpoint assigned observed zero when classified pre-outcome; unconditional current weekly hours in questionnaire-qualifying jobs (>=10 h/week), capped at 120; Contribution to US labor supply with active-duty military, including those recorded overseas without an interview at 39.43 assigned weekly hours; documented zeros: nonresident/institutionalized/incarcerated/deceased; unresolved status: interviewed respondents keep their reported outcome, non-interviewed contributions missing; fixed cohort, not BLS LFPR
+# R version:     4.4.1
+# Package vers.: haven=2.5.4;dplyr=1.2.1;purrr=1.2.2;SuperLearner=2.0.29;glmnet=4.1.8;survey=4.4.2;ranger=0.16.0;xgboost=1.7.8.1;Matrix=1.7.4;earth=5.3.3;mgcv=1.9.1;nnet=7.3.19;e1071=1.7.14
+"metric","value","score_source","g_calibration","interpretation"
+"prognostic_smd_pre",-0.715454545740543,"this_run_refitted","identity","same_reference_score_descriptive_balance_not_estimated_bias"
+"prognostic_smd_post",-0.0391079499442677,"this_run_refitted","identity","same_reference_score_descriptive_balance_not_estimated_bias"
+"prognostic_mean_treated",31.5492565834213,"this_run_refitted","identity","same_reference_score_descriptive_balance_not_estimated_bias"
+"prognostic_mean_control_pre",35.0032456149602,"this_run_refitted","identity","same_reference_score_descriptive_balance_not_estimated_bias"
+"prognostic_mean_control_post",31.7380574387065,"this_run_refitted","identity","same_reference_score_descriptive_balance_not_estimated_bias"
+"prognostic_pooled_sd",4.82768479437609,"this_run_refitted","identity","same_reference_score_descriptive_balance_not_estimated_bias"
+"prognostic_gap_outcome_units",-0.188800855285162,"this_run_refitted","identity","same_reference_score_descriptive_balance_not_estimated_bias"
+"n_treated",2161,"this_run_refitted","identity","same_reference_score_descriptive_balance_not_estimated_bias"
+"n_control",11338,"this_run_refitted","identity","same_reference_score_descriptive_balance_not_estimated_bias"
+"prognostic_smd_pre",-0.715454545740543,"this_run_refitted","platt","same_reference_score_descriptive_balance_not_estimated_bias"
+"prognostic_smd_post",0.0571980626757779,"this_run_refitted","platt","same_reference_score_descriptive_balance_not_estimated_bias"
+"prognostic_mean_treated",31.5492565834213,"this_run_refitted","platt","same_reference_score_descriptive_balance_not_estimated_bias"
+"prognostic_mean_control_pre",35.0032456149602,"this_run_refitted","platt","same_reference_score_descriptive_balance_not_estimated_bias"
+"prognostic_mean_control_post",31.2731223659737,"this_run_refitted","platt","same_reference_score_descriptive_balance_not_estimated_bias"
+"prognostic_pooled_sd",4.82768479437609,"this_run_refitted","platt","same_reference_score_descriptive_balance_not_estimated_bias"
+"prognostic_gap_outcome_units",0.276134217447623,"this_run_refitted","platt","same_reference_score_descriptive_balance_not_estimated_bias"
+"n_treated",2161,"this_run_refitted","platt","same_reference_score_descriptive_balance_not_estimated_bias"
+"n_control",11338,"this_run_refitted","platt","same_reference_score_descriptive_balance_not_estimated_bias"
+"prognostic_smd_pre",-0.715454545740543,"this_run_refitted","isotonic","same_reference_score_descriptive_balance_not_estimated_bias"
+"prognostic_smd_post",0.0663620255427075,"this_run_refitted","isotonic","same_reference_score_descriptive_balance_not_estimated_bias"
+"prognostic_mean_treated",31.5492565834213,"this_run_refitted","isotonic","same_reference_score_descriptive_balance_not_estimated_bias"
+"prognostic_mean_control_pre",35.0032456149602,"this_run_refitted","isotonic","same_reference_score_descriptive_balance_not_estimated_bias"
+"prognostic_mean_control_post",31.2288816417848,"this_run_refitted","isotonic","same_reference_score_descriptive_balance_not_estimated_bias"
+"prognostic_pooled_sd",4.82768479437609,"this_run_refitted","isotonic","same_reference_score_descriptive_balance_not_estimated_bias"
+"prognostic_gap_outcome_units",0.320374941636526,"this_run_refitted","isotonic","same_reference_score_descriptive_balance_not_estimated_bias"
+"n_treated",2161,"this_run_refitted","isotonic","same_reference_score_descriptive_balance_not_estimated_bias"
+"n_control",11338,"this_run_refitted","isotonic","same_reference_score_descriptive_balance_not_estimated_bias"

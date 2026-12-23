@@ -1,0 +1,21 @@
+# File:          mnar_points__hrs_w4_p1.csv
+# Generated:     2026-12-20 11:10:39 +07
+# Base name:     mnar_points.csv
+# Outcome:       family=HoursWorked, wave=4, member=NA
+# Run ID:        2026-12-19_110054__pid10400
+# Pipeline seed: 1
+# Pipeline ver.: v8.46_R18
+# Script MD5:    6a984edf981ecff8d2a493275767abbe
+# Analysis spec: 05257d2727c0955dc5b3f8db02d4141c
+# Run config:    0405c292975767d762a630148946ca2e
+# Run label:     p1
+# Outcome def:   mortality-inclusive outcome; NDIDD19Y/NDIDD19M month-timed before IYEAR4/IMONTH4 for interviewed respondents; no-interview deaths on or before the latest complete interview month in the wave file are classified before the fieldwork endpoint assigned observed zero when classified pre-outcome; unconditional current weekly hours in questionnaire-qualifying jobs (>=10 h/week), capped at 120; Contribution to US labor supply with active-duty military, including those recorded overseas without an interview at 39.43 assigned weekly hours; documented zeros: nonresident/institutionalized/incarcerated/deceased; unresolved status: interviewed respondents keep their reported outcome, non-interviewed contributions missing; fixed cohort, not BLS LFPR
+# R version:     4.4.1
+# Package vers.: haven=2.5.4;dplyr=1.2.1;purrr=1.2.2;SuperLearner=2.0.29;glmnet=4.1.8;survey=4.4.2;ranger=0.16.0;xgboost=1.7.8.1;Matrix=1.7.4;earth=5.3.3;mgcv=1.9.1;nnet=7.3.19;e1071=1.7.14
+"target_att","direction","delta1_outcome_units","delta0_outcome_units","delta_abs_sd","attainable_within_support","adjusted_att","primary_att","interpretation"
+0,"treated_only",18.7734599705046,0,0.919796009918403,TRUE,-4.44089209850063e-16,-2.84639002925199,"bounded_fixed_nuisance_point_threshold_not_confidence_threshold"
+0,"control_only",0,-18.342580594573,0.898685296636958,TRUE,-4.44089209850063e-16,-2.84639002925199,"bounded_fixed_nuisance_point_threshold_not_confidence_threshold"
+0,"opposing",9.27737833804878,-9.27737833804878,0.454540377279818,TRUE,0,-2.84639002925199,"bounded_fixed_nuisance_point_threshold_not_confidence_threshold"
+-1.42319501462599,"treated_only",9.38672998525228,0,0.459898004959202,TRUE,-1.42319501462599,-2.84639002925199,"bounded_fixed_nuisance_point_threshold_not_confidence_threshold"
+-1.42319501462599,"control_only",0,-9.17054515755797,0.44930614058095,TRUE,-1.42319501462599,-2.84639002925199,"bounded_fixed_nuisance_point_threshold_not_confidence_threshold"
+-1.42319501462599,"opposing",4.63868916902439,-4.63868916902439,0.227270188639909,TRUE,-1.42319501462599,-2.84639002925199,"bounded_fixed_nuisance_point_threshold_not_confidence_threshold"

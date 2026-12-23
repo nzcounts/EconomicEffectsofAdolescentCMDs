@@ -1,0 +1,21 @@
+# File:          pi_trt_contrast__hrs_w4_F10_no_exposure_lasso.csv
+# Generated:     2026-12-21 17:20:18 +07
+# Base name:     pi_treatment_contrast.csv
+# Outcome:       family=HoursWorked, wave=4, member=NA
+# Run ID:        2026-12-20_170945__pid10400
+# Pipeline seed: 1
+# Pipeline ver.: v8.46_R18
+# Script MD5:    6a984edf981ecff8d2a493275767abbe
+# Analysis spec: b505eda77bee92fddd2d58ca8e92b5ab
+# Run config:    7b836ed114c5eb7b335c3393e29feb72
+# Run label:     F10_no_exposure_lasso
+# Outcome def:   mortality-inclusive outcome; NDIDD19Y/NDIDD19M month-timed before IYEAR4/IMONTH4 for interviewed respondents; no-interview deaths on or before the latest complete interview month in the wave file are classified before the fieldwork endpoint assigned observed zero when classified pre-outcome; unconditional current weekly hours in questionnaire-qualifying jobs (>=10 h/week), capped at 120; Contribution to US labor supply with active-duty military, including those recorded overseas without an interview at 39.43 assigned weekly hours; documented zeros: nonresident/institutionalized/incarcerated/deceased; unresolved status: interviewed respondents keep their reported outcome, non-interviewed contributions missing; fixed cohort, not BLS LFPR
+# R version:     4.4.1
+# Package vers.: haven=2.5.4;dplyr=1.2.1;purrr=1.2.2;SuperLearner=2.0.29;glmnet=4.1.8;survey=4.4.2;ranger=0.16.0;xgboost=1.7.8.1;Matrix=1.7.4;earth=5.3.3;mgcv=1.9.1;nnet=7.3.19;e1071=1.7.14
+"scope","fold","n","weighted_mean_raw","mean_abs_raw","max_abs_raw","fraction_abs_raw_gt_tol","weighted_mean_clipped","mean_abs_clipped","max_abs_clipped"
+"fold",1,2709,0.00380203313177426,0.0038008245255934,0.0077586815036822,1,0.00380203313177426,0.0038008245255934,0.0077586815036822
+"fold",2,2692,0.00994148525128855,0.0105202378009651,0.0192837835160623,1,0.00994148525128855,0.0105202378009651,0.0192837835160623
+"fold",3,2712,0.00307724094699155,0.00310345702678286,0.00575611687736577,1,0.00307724094699155,0.00310345702678286,0.00575611687736577
+"fold",4,2727,-0.00125035040305053,0.00130389859909552,0.00255872934579993,1,-0.00125035040305053,0.00130389859909552,0.00255872934579993
+"fold",5,2659,-0.00522107353811504,0.00564658488846719,0.0121427098323896,1,-0.00522107353811504,0.00564658488846719,0.0121427098323896
+"overall",,13499,0.0022962584835355,0.00485987776537768,0.0192837835160623,1,0.0022962584835355,0.00485987776537768,0.0192837835160623
